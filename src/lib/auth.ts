@@ -1,5 +1,7 @@
+import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
 import { db } from "@/db";
 
 // Better Auth runs inside our app and stores users and sessions in our own
@@ -12,4 +14,6 @@ export const auth = betterAuth({
       clientSecret: process.env.GITHUB_CLIENT_SECRET!,
     },
   },
+  // Lets Server Actions set auth cookies (must be the last plugin).
+  plugins: [nextCookies()],
 });

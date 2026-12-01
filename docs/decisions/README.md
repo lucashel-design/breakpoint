@@ -13,3 +13,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [007](007-browser-preparation.md) | Preparing the project in the browser | Accepted |
 | [008](008-server-analysis.md) | Server analysis with AI | Accepted |
 | [009](009-visual-direction-3d.md) | Visual direction and 3D architecture | Accepted |
+| [010](010-history-projects-deletion.md) | History, projects and deletion | Accepted |

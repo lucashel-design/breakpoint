@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { HudButton } from "@/components/hud/HudButton";
 
 export function SignOutButton() {
   const router = useRouter();
@@ -12,13 +13,5 @@ export function SignOutButton() {
     router.refresh();
   }
 
-  return (
-    <button
-      type="button"
-      onClick={signOut}
-      className="rounded-full border border-current px-5 py-2 text-sm transition-opacity hover:opacity-70"
-    >
-      Sign out
-    </button>
-  );
+  return <HudButton onClick={signOut}>Sign out</HudButton>;
 }

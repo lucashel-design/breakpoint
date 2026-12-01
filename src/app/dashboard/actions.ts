@@ -1,0 +1,174 @@
+"use server";
+
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { analyses } from "@/db/schema";
+import { getCurrentUser } from "@/lib/session";
+import { maskSecrets } from "@/lib/secrets/mask";
+import { AiAnalysisError, analyzeChunk } from "@/lib/analysis/ai";
+import { creditsFor } from "@/lib/analysis/credits";
+import { fingerprint } from "@/lib/analysis/fingerprint";
+import {
+  creditsLeft,
+  getAnalysisProblems,
+  getOwnedAnalysis,
+  hasRunningAnalysis,
+  insertProblems,
+  recordChunkDone,
+  userOwnsProject,
+  type NewProblem,
+} from "@/lib/analysis/repository";
+import { summarize } from "@/lib/analysis/summary";
+import {
+  analyzeChunkSchema,
+  LIMITS,
+  startAnalysisSchema,
+  type Chunk,
+} from "@/lib/analysis/types";
+
+// Server Actions are public endpoints: every one checks the session again and
+// validates its input with Zod, whatever the UI already checked (ADR 008).
+
+type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
+
+export async function startAnalysis(input: unknown): Promise<Result<{ analysisId: string }>> {
+  const user = await getCurrentUser();
+  const parsed = startAnalysisSchema.safeParse(input);
+  if (!parsed.success) return fail("Invalid request.");
+  const data = parsed.data;
+
+  if (data.projectId && !(await userOwnsProject(user.id, data.projectId))) {
+    return fail("Project not found.");
+  }
+  if (await hasRunningAnalysis(user.id)) {
+    return fail("You already have an analysis running. Wait for it to finish.");
+  }
+
+  const needed = creditsFor(data.chunksTotal, data.mode);
+  const left = await creditsLeft(user.id);
+  if (needed > left) {
+    return fail(`This analysis needs ${needed} credits and you have ${left} left this month.`);
+  }
+
+  const [analysis] = await db
+    .insert(analyses)
+    .values({
+      userId: user.id,
+      projectId: data.projectId,
+      sourceName: data.sourceName,
+      mode: data.mode,
+      languages: data.languages,
+      chunksTotal: data.chunksTotal,
+    })
+    .returning({ id: analyses.id });
+
+  // Secrets found in the browser become problems. Their snippets are masked
+  // again here: the server never trusts what the browser sends.
+  const secretRows: NewProblem[] = await Promise.all(
+    data.secrets.map(async (s) => {
+      const snippet = maskSecrets(s.snippet, s.filePath).masked;
+      return {
+        analysisId: analysis.id,
+        fingerprint: await fingerprint(s.filePath, `secret:${s.type}`, snippet),
+        category: "secret" as const,
+        severity: s.severity,
+        detectedBy: "static" as const,
+        filePath: s.filePath,
+        lineStart: s.line,
+        lineEnd: s.line,
+        title: `${s.label} in the code`,
+        explanation: "A secret value is written directly in this file. Breakpoint masked it before analysis.",
+        reason:
+          "Anyone with access to the code (repository, build output or browser bundle) can read and use it.",
+        solution:
+          "Revoke and rotate this secret, move it to an environment variable, and make sure .env files are in .gitignore.",
+        snippet,
+      };
+    }),
+  );
+  await insertProblems(secretRows);
+
+  return { ok: true, data: { analysisId: analysis.id } };
+}
+
+function remask(chunk: Chunk): Chunk {
+  const mask = (f: Chunk["files"][number]) => ({ ...f, content: maskSecrets(f.content, f.path).masked });
+  return { files: chunk.files.map(mask), context: chunk.context.map(mask) };
+}
+
+export async function analyzeChunkAction(
+  input: unknown,
+): Promise<Result<{ problemsFound: number }>> {
+  const user = await getCurrentUser();
+  const parsed = analyzeChunkSchema.safeParse(input);
+  if (!parsed.success) return fail("Invalid chunk.");
+
+  const { analysisId } = parsed.data;
+  const chunk = remask(parsed.data.chunk);
+  const size = [...chunk.files, ...chunk.context].reduce((n, f) => n + f.content.length, 0);
+  if (size > LIMITS.maxChunkChars) return fail("Chunk too large.");
+
+  const analysis = await getOwnedAnalysis(user.id, analysisId);
+  if (!analysis || analysis.status !== "processing") return fail("Analysis not found.");
+  if (analysis.chunksDone >= analysis.chunksTotal) return fail("All chunks were already analyzed.");
+
+  try {
+    const result = await analyzeChunk(chunk, analysis.mode);
+
+    const rows: NewProblem[] = await Promise.all(
+      result.problems.map(async (p) => ({
+        analysisId,
+        fingerprint: await fingerprint(p.file_path, p.category, p.snippet),
+        category: p.category,
+        severity: p.severity,
+        detectedBy: "ai" as const,
+        filePath: p.file_path,
+        lineStart: p.line_start,
+        lineEnd: p.line_end,
+        title: p.title,
+        explanation: p.explanation,
+        reason: p.reason,
+        solution: p.solution,
+        // Masked again: the AI could have echoed something that looks secret.
+        snippet: maskSecrets(p.snippet, p.file_path).masked.slice(0, 4000),
+      })),
+    );
+    await insertProblems(rows);
+
+    const counted = await recordChunkDone(analysisId, result);
+    if (!counted) return fail("All chunks were already analyzed.");
+    return { ok: true, data: { problemsFound: rows.length } };
+  } catch (error) {
+    if (error instanceof AiAnalysisError) return fail(error.message);
+    console.error("analyzeChunkAction failed", error);
+    return fail("The AI service is unavailable. Try again in a few minutes.");
+  }
+}
+
+export async function finishAnalysis(
+  analysisId: unknown,
+): Promise<Result<{ status: "ready" | "partial" | "failed" }>> {
+  const user = await getCurrentUser();
+  if (typeof analysisId !== "string") return fail("Invalid request.");
+
+  const analysis = await getOwnedAnalysis(user.id, analysisId);
+  if (!analysis) return fail("Analysis not found.");
+  if (analysis.status !== "processing") return { ok: true, data: { status: analysis.status as "ready" } };
+
+  const status =
+    analysis.chunksDone === analysis.chunksTotal
+      ? "ready"
+      : analysis.chunksDone === 0
+        ? "failed"
+        : "partial";
+  const found = await getAnalysisProblems(analysisId);
+
+  await db
+    .update(analyses)
+    .set({ status, summary: summarize(found), completedAt: new Date() })
+    .where(eq(analyses.id, analysisId));
+
+  return { ok: true, data: { status } };
+}

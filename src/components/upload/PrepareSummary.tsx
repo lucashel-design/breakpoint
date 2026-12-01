@@ -1,7 +1,11 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import { buildChunks } from "@/lib/analysis/chunks";
+import { creditsFor } from "@/lib/analysis/credits";
 import type { PreparedProject, SkipReason } from "@/lib/prepare/prepare";
-import { estimateCostUsd, formatUsd, MODEL_PRICES } from "@/lib/pricing";
+import { MODEL_PRICES, type AnalysisMode } from "@/lib/pricing";
+import { useRunAnalysis } from "./useRunAnalysis";
 
 const SKIP_TEXT: Record<SkipReason, string> = {
   "ignored-folder": "in ignored folders (node_modules, .git, build…)",
@@ -11,6 +15,11 @@ const SKIP_TEXT: Record<SkipReason, string> = {
   "limit-reached": "over the upload limits",
 };
 
+const MODE_TEXT: Record<AnalysisMode, string> = {
+  standard: "Standard: fast, finds the most common problems",
+  deep: "Deep: slower and more thorough",
+};
+
 type Props = {
   sourceName: string;
   result: PreparedProject;
@@ -18,6 +27,9 @@ type Props = {
 };
 
 export function PrepareSummary({ sourceName, result, onReset }: Props) {
+  const [mode, setMode] = useState<AnalysisMode>("standard");
+  const { state, run } = useRunAnalysis();
+  const chunkCount = useMemo(() => buildChunks(result).length, [result]);
   const skippedEntries = (Object.entries(result.skipped) as [SkipReason, number][]).filter(
     ([, count]) => count > 0,
   );
@@ -35,20 +47,28 @@ export function PrepareSummary({ sourceName, result, onReset }: Props) {
         <Stat label="Files" value={result.files.length} />
         <Stat label="Languages" value={result.languages.join(", ") || "—"} />
         <Stat label="Secrets masked" value={result.secrets.length} />
-        <Stat label="Tokens (est.)" value={result.estimatedTokens.toLocaleString("en")} />
+        <Stat label="Credits needed" value={creditsFor(chunkCount, mode)} />
       </dl>
 
-      <div className="rounded-xl border border-foreground/15 p-4 text-sm">
-        <p className="font-medium">Estimated cost</p>
-        <ul className="mt-2 flex flex-col gap-1 opacity-80">
-          {(["standard", "deep"] as const).map((mode) => (
-            <li key={mode}>
-              {mode === "standard" ? "Standard" : "Deep"} ({MODEL_PRICES[mode].model}):{" "}
-              {formatUsd(estimateCostUsd(result.estimatedTokens, mode))}
-            </li>
+      <fieldset className="rounded-xl border border-foreground/15 p-4 text-sm">
+        <legend className="px-1 font-medium">Analysis mode</legend>
+        <div className="mt-2 flex flex-col gap-2">
+          {(["standard", "deep"] as const).map((m) => (
+            <label key={m} className="flex items-center gap-3">
+              <input
+                type="radio"
+                name="mode"
+                value={m}
+                checked={mode === m}
+                onChange={() => setMode(m)}
+              />
+              <span>
+                {MODE_TEXT[m]} <span className="opacity-60">({MODEL_PRICES[m].model})</span>
+              </span>
+            </label>
           ))}
-        </ul>
-      </div>
+        </div>
+      </fieldset>
 
       {result.secrets.length > 0 && (
         <div className="flex flex-col gap-3">
@@ -89,16 +109,37 @@ export function PrepareSummary({ sourceName, result, onReset }: Props) {
         </details>
       )}
 
+      {state.status === "running" && (
+        <div role="status" aria-live="polite" className="flex flex-col gap-2">
+          <p>
+            Analyzing part {Math.min(state.done + 1, state.total)} of {state.total}… ·{" "}
+            {state.problems} problem{state.problems === 1 ? "" : "s"} so far
+          </p>
+          <progress className="w-full" value={state.done} max={state.total} />
+          <p className="text-sm opacity-60">Keep this tab open until it finishes.</p>
+        </div>
+      )}
+      {state.status === "error" && (
+        <p role="alert" className="text-sm text-red-600">
+          {state.message}
+        </p>
+      )}
+
       <div className="flex gap-3">
         <button
           type="button"
-          disabled
-          title="Next step: sending chunks to the AI"
-          className="rounded-full bg-foreground px-5 py-2 text-background opacity-50"
+          onClick={() => run(sourceName, result, mode)}
+          disabled={state.status === "running" || result.files.length === 0}
+          className="rounded-full bg-foreground px-5 py-2 text-background disabled:opacity-50"
         >
-          Analyze (coming soon)
+          {state.status === "running" ? "Analyzing…" : "Analyze"}
         </button>
-        <button type="button" onClick={onReset} className="rounded-full border border-current px-5 py-2">
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={state.status === "running"}
+          className="rounded-full border border-current px-5 py-2 disabled:opacity-50"
+        >
           Choose another
         </button>
       </div>

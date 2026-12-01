@@ -1,0 +1,69 @@
+"use client";
+
+import { useCallback, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { analyzeChunkAction, finishAnalysis, startAnalysis } from "@/app/dashboard/actions";
+import { buildChunks } from "@/lib/analysis/chunks";
+import type { PreparedProject } from "@/lib/prepare/prepare";
+import type { AnalysisMode } from "@/lib/pricing";
+
+export type RunState =
+  | { status: "idle" }
+  | { status: "running"; done: number; total: number; problems: number }
+  | { status: "error"; message: string };
+
+/**
+ * Drives one analysis from the browser (ADR 005): start → one request per
+ * chunk → finish. Each request is short, so no server limit is ever reached.
+ */
+export function useRunAnalysis() {
+  const router = useRouter();
+  const [state, setState] = useState<RunState>({ status: "idle" });
+  const running = useRef(false);
+
+  const run = useCallback(
+    async (sourceName: string, project: PreparedProject, mode: AnalysisMode) => {
+      if (running.current) return;
+      running.current = true;
+
+      const chunks = buildChunks(project);
+      const started = await startAnalysis({
+        sourceName,
+        mode,
+        projectId: null,
+        languages: project.languages,
+        chunksTotal: chunks.length,
+        secrets: project.secrets,
+      });
+      if (!started.ok) {
+        running.current = false;
+        setState({ status: "error", message: started.error });
+        return;
+      }
+
+      const { analysisId } = started.data;
+      let problems = project.secrets.length;
+      let lastError = "";
+      setState({ status: "running", done: 0, total: chunks.length, problems });
+
+      for (let i = 0; i < chunks.length; i++) {
+        const result = await analyzeChunkAction({ analysisId, chunk: chunks[i] });
+        if (!result.ok) {
+          lastError = result.error;
+          break; // keep what was analyzed: the analysis becomes "partial"
+        }
+        problems += result.data.problemsFound;
+        setState({ status: "running", done: i + 1, total: chunks.length, problems });
+      }
+
+      await finishAnalysis(analysisId);
+      running.current = false;
+
+      if (lastError) setState({ status: "error", message: lastError });
+      router.push(`/analyses/${analysisId}`);
+    },
+    [router],
+  );
+
+  return { state, run };
+}

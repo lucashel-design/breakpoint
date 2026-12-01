@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNull, lt, max, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { analyses, problems, projects } from "@/db/schema";
+import { analyses, creditUsage, problems, projects } from "@/db/schema";
 import { CREDITS_PER_CHUNK, MONTHLY_CREDITS } from "./credits";
 
 // Data Access Layer for analyses. Every query is scoped by userId, so one
@@ -17,13 +17,9 @@ function startOfMonthUtc(now = new Date()): Date {
 
 export async function creditsUsedThisMonth(userId: string): Promise<number> {
   const [row] = await db
-    .select({
-      used: sql<number>`coalesce(sum(case when ${analyses.mode} = 'deep'
-        then ${analyses.chunksDone} * ${CREDITS_PER_CHUNK.deep}
-        else ${analyses.chunksDone} * ${CREDITS_PER_CHUNK.standard} end), 0)`.mapWith(Number),
-    })
-    .from(analyses)
-    .where(and(eq(analyses.userId, userId), gte(analyses.createdAt, startOfMonthUtc())));
+    .select({ used: sql<number>`coalesce(sum(${creditUsage.credits}), 0)`.mapWith(Number) })
+    .from(creditUsage)
+    .where(and(eq(creditUsage.userId, userId), gte(creditUsage.createdAt, startOfMonthUtc())));
   return row?.used ?? 0;
 }
 
@@ -89,6 +85,13 @@ export async function recordChunkDone(
   analysisId: string,
   usage: { inputTokens: number; outputTokens: number },
 ): Promise<boolean> {
+  const [analysis] = await db
+    .select({ userId: analyses.userId, mode: analyses.mode })
+    .from(analyses)
+    .where(eq(analyses.id, analysisId))
+    .limit(1);
+  if (!analysis) return false;
+
   const updated = await db
     .update(analyses)
     .set({
@@ -104,7 +107,14 @@ export async function recordChunkDone(
       ),
     )
     .returning({ id: analyses.id });
-  return updated.length > 0;
+  if (updated.length === 0) return false;
+
+  // The ledger row is what the quota counts (see credit_usage in the schema).
+  await db.insert(creditUsage).values({
+    userId: analysis.userId,
+    credits: CREDITS_PER_CHUNK[analysis.mode],
+  });
+  return true;
 }
 
 export async function getAnalysisProblems(analysisId: string) {
@@ -113,4 +123,96 @@ export async function getAnalysisProblems(analysisId: string) {
     .from(problems)
     .where(eq(problems.analysisId, analysisId))
     .orderBy(asc(problems.filePath), asc(problems.lineStart));
+}
+
+// ---------------------------------------------------------------------------
+// History, projects and deletion (ADR 010)
+// ---------------------------------------------------------------------------
+
+export type AnalysisFilter = { projectId?: string; standaloneOnly?: boolean };
+
+export async function listAnalyses(userId: string, filter: AnalysisFilter = {}) {
+  const conditions = [eq(analyses.userId, userId)];
+  if (filter.projectId) conditions.push(eq(analyses.projectId, filter.projectId));
+  if (filter.standaloneOnly) conditions.push(isNull(analyses.projectId));
+
+  return db
+    .select({
+      id: analyses.id,
+      sourceName: analyses.sourceName,
+      mode: analyses.mode,
+      status: analyses.status,
+      summary: analyses.summary,
+      createdAt: analyses.createdAt,
+      projectId: analyses.projectId,
+      projectName: projects.name,
+    })
+    .from(analyses)
+    .leftJoin(projects, eq(projects.id, analyses.projectId))
+    .where(and(...conditions))
+    .orderBy(desc(analyses.createdAt))
+    .limit(100);
+}
+
+export async function listProjects(userId: string) {
+  return db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      createdAt: projects.createdAt,
+      analysisCount: count(analyses.id),
+      lastAnalysisAt: max(analyses.createdAt),
+    })
+    .from(projects)
+    .leftJoin(analyses, eq(analyses.projectId, projects.id))
+    .where(eq(projects.userId, userId))
+    .groupBy(projects.id)
+    .orderBy(desc(projects.createdAt));
+}
+
+export async function getOwnedProject(userId: string, projectId: string) {
+  const [row] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Returns the project with this name, creating it if needed. Names are unique
+ * per user (database constraint), so the same name always maps to one project.
+ */
+export async function findOrCreateProject(userId: string, name: string) {
+  const [created] = await db
+    .insert(projects)
+    .values({ userId, name })
+    .onConflictDoNothing({ target: [projects.userId, projects.name] })
+    .returning({ id: projects.id });
+  if (created) return created.id;
+
+  const [existing] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.userId, userId), eq(projects.name, name)))
+    .limit(1);
+  return existing.id;
+}
+
+/** Deletes only if the user owns it. Problems go with it (ON DELETE CASCADE). */
+export async function deleteOwnedAnalysis(userId: string, analysisId: string): Promise<boolean> {
+  const deleted = await db
+    .delete(analyses)
+    .where(and(eq(analyses.id, analysisId), eq(analyses.userId, userId)))
+    .returning({ id: analyses.id });
+  return deleted.length > 0;
+}
+
+/** Deletes a project with all its analyses and problems (cascade). */
+export async function deleteOwnedProject(userId: string, projectId: string): Promise<boolean> {
+  const deleted = await db
+    .delete(projects)
+    .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+    .returning({ id: projects.id });
+  return deleted.length > 0;
 }

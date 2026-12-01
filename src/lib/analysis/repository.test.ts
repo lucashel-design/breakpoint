@@ -1,6 +1,6 @@
 // Runs the real queries against an in-memory Postgres (PGlite) with the real
 // migration, so ownership, quota and the chunk guard are tested for real.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,11 +12,14 @@ const client = new PGlite();
 const testDb = drizzle({ client, schema });
 vi.mock("@/db", () => ({ db: testDb }));
 
-const { analyses, user } = schema;
+const { analyses, creditUsage, projects, user } = schema;
 const repo = await import("./repository");
 
-const migration = readFileSync("db/migrations/0000_init.sql", "utf8");
-for (const statement of migration.split("--> statement-breakpoint")) await client.exec(statement);
+// Apply every migration in order, exactly as drizzle-kit would.
+for (const file of readdirSync("db/migrations").filter((f) => f.endsWith(".sql")).sort()) {
+  const migration = readFileSync(`db/migrations/${file}`, "utf8");
+  for (const statement of migration.split("--> statement-breakpoint")) await client.exec(statement);
+}
 
 async function newAnalysis(userId: string, values: Partial<typeof analyses.$inferInsert> = {}) {
   const [row] = await testDb
@@ -41,23 +44,37 @@ describe("repository", () => {
     expect(await repo.getOwnedAnalysis("bob", a.id)).toBeNull();
   });
 
-  it("counts credits by mode for the current month only", async () => {
-    await newAnalysis("alice", { chunksDone: 3, status: "ready" }); // 3 × 1
-    await newAnalysis("alice", { mode: "deep", chunksDone: 2, chunksTotal: 2, status: "ready" }); // 2 × 20
-    await newAnalysis("alice", { chunksDone: 3, status: "ready", createdAt: new Date("2020-01-01") });
-    expect(await repo.creditsUsedThisMonth("alice")).toBe(43);
-    expect(await repo.creditsLeft("alice")).toBe(0); // never negative
+  it("counts credits from the ledger, for the current month only", async () => {
+    await testDb.insert(creditUsage).values([
+      { userId: "alice", credits: 1 },
+      { userId: "alice", credits: 1 },
+      { userId: "alice", credits: 1, createdAt: new Date("2020-01-01") },
+    ]);
+    expect(await repo.creditsUsedThisMonth("alice")).toBe(2);
+    expect(await repo.creditsLeft("alice")).toBe(18);
     expect(await repo.creditsLeft("bob")).toBe(20);
   });
 
-  it("never counts more chunks than announced", async () => {
+  it("charges each chunk by mode and never more chunks than announced", async () => {
     const a = await newAnalysis("alice", { chunksTotal: 2 });
     const usage = { inputTokens: 10, outputTokens: 1 };
     expect(await repo.recordChunkDone(a.id, usage)).toBe(true);
     expect(await repo.recordChunkDone(a.id, usage)).toBe(true);
     expect(await repo.recordChunkDone(a.id, usage)).toBe(false);
-    const after = await repo.getOwnedAnalysis("alice", a.id);
-    expect(after).toMatchObject({ chunksDone: 2, inputTokens: 20, outputTokens: 2 });
+    expect(await repo.getOwnedAnalysis("alice", a.id)).toMatchObject({ chunksDone: 2, inputTokens: 20 });
+    expect(await repo.creditsUsedThisMonth("alice")).toBe(2);
+
+    const deep = await newAnalysis("alice", { mode: "deep", chunksTotal: 1 });
+    await repo.recordChunkDone(deep.id, usage);
+    expect(await repo.creditsUsedThisMonth("alice")).toBe(22);
+    expect(await repo.creditsLeft("alice")).toBe(0); // never negative
+  });
+
+  it("does not give credits back when an analysis is deleted", async () => {
+    const a = await newAnalysis("alice", { chunksTotal: 1 });
+    await repo.recordChunkDone(a.id, { inputTokens: 1, outputTokens: 1 });
+    expect(await repo.deleteOwnedAnalysis("alice", a.id)).toBe(true);
+    expect(await repo.creditsUsedThisMonth("alice")).toBe(1);
   });
 
   it("allows one running analysis and closes abandoned ones", async () => {
@@ -85,5 +102,28 @@ describe("repository", () => {
     };
     await repo.insertProblems([p, p]);
     expect(await repo.getAnalysisProblems(a.id)).toHaveLength(1);
+  });
+
+  it("lists, creates and deletes only the owner's projects and analyses", async () => {
+    const p1 = await repo.findOrCreateProject("alice", "Portfolio");
+    expect(await repo.findOrCreateProject("alice", "Portfolio")).toBe(p1); // same name, same project
+    const bobProject = await repo.findOrCreateProject("bob", "Portfolio");
+    expect(bobProject).not.toBe(p1);
+
+    await newAnalysis("alice", { projectId: p1, status: "ready" });
+    await newAnalysis("alice", { status: "ready" }); // standalone
+    await newAnalysis("bob", { status: "ready" });
+
+    expect(await repo.listAnalyses("alice")).toHaveLength(2);
+    expect(await repo.listAnalyses("alice", { projectId: p1 })).toHaveLength(1);
+    expect(await repo.listAnalyses("alice", { standaloneOnly: true })).toHaveLength(1);
+    const [project] = await repo.listProjects("alice");
+    expect(project).toMatchObject({ name: "Portfolio", analysisCount: 1 });
+
+    // Bob cannot delete Alice's project; Alice can, and its analyses go with it.
+    expect(await repo.deleteOwnedProject("bob", p1)).toBe(false);
+    expect(await repo.deleteOwnedProject("alice", p1)).toBe(true);
+    expect(await repo.listAnalyses("alice")).toHaveLength(1);
+    expect(await testDb.select().from(projects)).toHaveLength(1); // only Bob's
   });
 });

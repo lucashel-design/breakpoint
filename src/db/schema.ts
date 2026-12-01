@@ -163,6 +163,30 @@ export const problems = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// credit_usage: one row per analyzed chunk. Kept apart from analyses on
+// purpose: deleting an analysis must not give its credits back (ADR 010).
+// Holds no code, only who spent how many credits and when.
+// ---------------------------------------------------------------------------
+
+export const creditUsage = pgTable(
+  "credit_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credits: integer("credits").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    check("credit_usage_positive", sql`${t.credits} > 0`),
+    index("credit_usage_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Relations: used by Drizzle's query API (db.query...), not by Postgres.
 // ---------------------------------------------------------------------------
 

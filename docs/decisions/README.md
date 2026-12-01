@@ -1,0 +1,11 @@
+# Architecture Decision Records
+
+Each important decision is recorded here: the need, the options, the choice and why.
+
+| ADR | Title | Status |
+|---|---|---|
+| [001](001-ai-provider.md) | AI provider | Accepted |
+| [002](002-database.md) | Database and what we store | Accepted |
+| [003](003-authentication.md) | Authentication | Accepted |
+| [004](004-database-access.md) | Database access (ORM) | Accepted |
+| [005](005-upload-processing.md) | Upload processing | Accepted |

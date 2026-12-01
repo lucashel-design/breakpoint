@@ -61,6 +61,9 @@ sharp text, selectable, copyable and readable by screen readers.
   highlights the matching module; screen readers use the HTML.
 - **Geometry in code:** boxes, rings, cylinders and light lines (instanced meshes).
   No external models; tiny download.
+- **Smooth edges:** device pixel ratio up to 2 (`dpr={[1, 2]}`) and 4× multisampling on the
+  post-processing render target. Without it, thin light lines and box edges look jagged
+  (found while rendering the mockups).
 - **Glow:** bloom post-processing with a quality budget; rendering pauses when the
   tab is hidden or the canvas is off-screen.
 - **Fallbacks:** `prefers-reduced-motion` → instant cuts instead of flights, fade

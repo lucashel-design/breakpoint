@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { getCurrentUser } from "@/lib/session";
 import { SignOutButton } from "@/components/SignOutButton";
+import { UploadPanel } from "@/components/upload/UploadPanel";
 
 export const metadata = { title: "Dashboard · Breakpoint" };
 
@@ -12,6 +13,7 @@ export default function DashboardPage() {
       <Suspense fallback={<p className="opacity-60">Loading…</p>}>
         <Welcome />
       </Suspense>
+      <UploadPanel />
     </main>
   );
 }
@@ -20,13 +22,10 @@ async function Welcome() {
   const user = await getCurrentUser();
 
   return (
-    <div className="flex flex-col items-start gap-6">
+    <div className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-3xl font-semibold tracking-tight">
         Hello, {user.name}
       </h1>
-      <p className="opacity-70">
-        Your projects and analyses will appear here.
-      </p>
       <SignOutButton />
     </div>
   );

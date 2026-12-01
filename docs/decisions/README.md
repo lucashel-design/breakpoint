@@ -12,3 +12,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [006](006-data-model.md) | Data model | Accepted |
 | [007](007-browser-preparation.md) | Preparing the project in the browser | Accepted |
 | [008](008-server-analysis.md) | Server analysis with AI | Accepted |
+| [009](009-visual-direction-3d.md) | Visual direction and 3D architecture | Accepted |

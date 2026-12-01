@@ -46,6 +46,8 @@ export const startAnalysisSchema = z.object({
   sourceName: z.string().min(1).max(200),
   mode: z.enum(["standard", "deep"]),
   projectId: z.uuid().nullable(),
+  /** Creates (or reuses) a project with this name. Ignored when projectId is set. */
+  newProjectName: z.string().trim().min(1).max(80).nullable().default(null),
   languages: z.array(languageSchema).max(3),
   chunksTotal: z.number().int().min(1).max(LIMITS.maxChunksPerAnalysis),
   secrets: z.array(secretFindingSchema).max(200),

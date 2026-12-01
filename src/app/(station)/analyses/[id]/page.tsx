@@ -1,0 +1,112 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { getCurrentUser } from "@/lib/session";
+import { getAnalysisProblems, getOwnedAnalysis, getOwnedProject } from "@/lib/analysis/repository";
+import { severityRank } from "@/lib/analysis/summary";
+import { DeleteButton } from "@/components/hud/DeleteButton";
+import { HudPanel } from "@/components/hud/HudPanel";
+import { SeverityChip, type Severity } from "@/components/hud/SeverityChip";
+import { deleteAnalysisAction } from "../../actions";
+
+export const metadata = { title: "Report · Breakpoint" };
+
+const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
+const date = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" });
+
+export default function ReportPage({ params }: PageProps<"/analyses/[id]">) {
+  return (
+    <Suspense fallback={<p className="hud text-muted">Loading report…</p>}>
+      <Report params={params} />
+    </Suspense>
+  );
+}
+
+async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"] }) {
+  const { id } = await params;
+  if (!z.uuid().safeParse(id).success) notFound();
+
+  const user = await getCurrentUser();
+  const analysis = await getOwnedAnalysis(user.id, id); // scoped to the owner
+  if (!analysis) notFound();
+  const project = analysis.projectId ? await getOwnedProject(user.id, analysis.projectId) : null;
+
+  const found = (await getAnalysisProblems(id)).sort(
+    (a, b) => severityRank(a.severity) - severityRank(b.severity),
+  );
+  const counts = SEVERITIES.map((s) => [s, found.filter((p) => p.severity === s).length] as const);
+  const files = new Set(found.map((p) => p.filePath)).size;
+
+  return (
+    <HudPanel aria-labelledby="report-title" className="flex flex-col gap-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <p className="hud text-muted">
+            {project ? (
+              <Link href={`/projects/${project.id}`} className="hover:text-glow">
+                {project.name}
+              </Link>
+            ) : (
+              "Standalone"
+            )}{" "}
+            · {analysis.sourceName} · {analysis.mode} · {analysis.status} · {date.format(analysis.createdAt)}
+          </p>
+          <h1 id="report-title" className="text-4xl font-light tracking-[-0.02em]">
+            {found.length === 0
+              ? "No problems found"
+              : `${found.length} problem${found.length > 1 ? "s" : ""} in ${files} file${files > 1 ? "s" : ""}`}
+          </h1>
+          {analysis.status === "partial" && (
+            <p className="text-medium">
+              Only {analysis.chunksDone} of {analysis.chunksTotal} parts were analyzed.
+            </p>
+          )}
+        </div>
+        <DeleteButton
+          action={deleteAnalysisAction}
+          id={analysis.id}
+          what="this report"
+          detail="Credits already used are not returned."
+          redirectTo={project ? `/projects/${project.id}` : "/archive"}
+        />
+      </header>
+
+      {found.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {counts.map(([severity, count]) => (
+            <SeverityChip key={severity} severity={severity} count={count} />
+          ))}
+        </div>
+      )}
+
+      <ol className="flex flex-col gap-4">
+        {found.map((p) => (
+          <li key={p.id} className="flex flex-col gap-4 border border-line p-5 sm:p-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <SeverityChip severity={p.severity} />
+              <span className="hud text-muted">
+                {p.category} · {p.filePath}
+                {p.lineStart ? `:${p.lineStart}` : ""}
+              </span>
+            </div>
+            <h2 className="text-xl font-medium">{p.title}</h2>
+            {p.snippet && (
+              <pre className="overflow-x-auto border border-line bg-void/80 p-4 font-mono text-[13px] leading-relaxed text-ice">
+                <code>{p.snippet}</code>
+              </pre>
+            )}
+            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[10rem_1fr]">
+              <dt className="hud pt-1 text-muted">What it does</dt>
+              <dd>{p.explanation}</dd>
+              <dt className="hud pt-1 text-muted">Why it breaks</dt>
+              <dd>{p.reason}</dd>
+              <dt className="hud pt-1 text-muted">How to fix</dt>
+              <dd className="whitespace-pre-wrap">{p.solution}</dd>
+            </dl>
+          </li>
+        ))}
+      </ol>
+    </HudPanel>
+  );
+}

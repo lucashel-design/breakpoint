@@ -10,6 +10,9 @@ import { creditsFor } from "@/lib/analysis/credits";
 import { fingerprint } from "@/lib/analysis/fingerprint";
 import {
   creditsLeft,
+  deleteOwnedAnalysis,
+  deleteOwnedProject,
+  findOrCreateProject,
   getAnalysisProblems,
   getOwnedAnalysis,
   hasRunningAnalysis,
@@ -52,11 +55,15 @@ export async function startAnalysis(input: unknown): Promise<Result<{ analysisId
     return fail(`This analysis needs ${needed} credits and you have ${left} left this month.`);
   }
 
+  const projectId =
+    data.projectId ??
+    (data.newProjectName ? await findOrCreateProject(user.id, data.newProjectName) : null);
+
   const [analysis] = await db
     .insert(analyses)
     .values({
       userId: user.id,
-      projectId: data.projectId,
+      projectId,
       sourceName: data.sourceName,
       mode: data.mode,
       languages: data.languages,
@@ -171,4 +178,22 @@ export async function finishAnalysis(
     .where(eq(analyses.id, analysisId));
 
   return { ok: true, data: { status } };
+}
+
+// ---------------------------------------------------------------------------
+// Deletion (ADR 010). The UI plays the "explosion" only after ok: true.
+// ---------------------------------------------------------------------------
+
+export async function deleteAnalysisAction(analysisId: unknown): Promise<Result<null>> {
+  const user = await getCurrentUser();
+  if (typeof analysisId !== "string") return fail("Invalid request.");
+  const deleted = await deleteOwnedAnalysis(user.id, analysisId);
+  return deleted ? { ok: true, data: null } : fail("Analysis not found.");
+}
+
+export async function deleteProjectAction(projectId: unknown): Promise<Result<null>> {
+  const user = await getCurrentUser();
+  if (typeof projectId !== "string") return fail("Invalid request.");
+  const deleted = await deleteOwnedProject(user.id, projectId);
+  return deleted ? { ok: true, data: null } : fail("Project not found.");
 }

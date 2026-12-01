@@ -2,10 +2,11 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { analyzeChunkAction, finishAnalysis, startAnalysis } from "@/app/dashboard/actions";
+import { analyzeChunkAction, finishAnalysis, startAnalysis } from "@/app/(station)/actions";
 import { buildChunks } from "@/lib/analysis/chunks";
 import type { PreparedProject } from "@/lib/prepare/prepare";
 import type { AnalysisMode } from "@/lib/pricing";
+import type { ProjectTarget } from "./ProjectChoice";
 
 export type RunState =
   | { status: "idle" }
@@ -22,7 +23,7 @@ export function useRunAnalysis() {
   const running = useRef(false);
 
   const run = useCallback(
-    async (sourceName: string, project: PreparedProject, mode: AnalysisMode) => {
+    async (sourceName: string, project: PreparedProject, mode: AnalysisMode, target: ProjectTarget) => {
       if (running.current) return;
       running.current = true;
 
@@ -30,7 +31,8 @@ export function useRunAnalysis() {
       const started = await startAnalysis({
         sourceName,
         mode,
-        projectId: null,
+        projectId: target.kind === "existing" ? target.projectId : null,
+        newProjectName: target.kind === "new" ? target.name.trim() : null,
         languages: project.languages,
         chunksTotal: chunks.length,
         secrets: project.secrets,

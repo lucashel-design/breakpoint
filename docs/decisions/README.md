@@ -9,3 +9,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [003](003-authentication.md) | Authentication | Accepted |
 | [004](004-database-access.md) | Database access (ORM) | Accepted |
 | [005](005-upload-processing.md) | Upload processing | Accepted |
+| [006](006-data-model.md) | Data model | Accepted |

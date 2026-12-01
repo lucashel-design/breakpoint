@@ -42,7 +42,8 @@ All rules were tested against the generated migration in a local Postgres (PGlit
 1. **The comparison is computed, not stored.** It is a query over the fingerprints of
    two analyses; storing it would duplicate data that can go stale.
 2. **The quota is computed, not stored.** Sum of `chunks_done` in the current month,
-   with `deep` analyses counting double. No extra table.
+   weighted by mode. No extra table. *Revised by ADR 008: credits proportional to
+   cost (standard 1, deep 20 per chunk), 20 credits per month.*
 3. **Deleting a project deletes its analyses** (cascade), as promised in ADR 002.
    Turning them into standalone analyses was rejected: it goes against "delete".
 

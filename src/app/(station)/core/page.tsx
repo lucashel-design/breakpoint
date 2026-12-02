@@ -49,7 +49,8 @@ async function Core() {
         </h2>
         <p className="mt-3 text-muted">
           Your project is prepared in your browser and secrets are masked before anything is sent. Breakpoint stores
-          reports and short masked snippets, never your full code. Deleting an analysis or a project removes them.
+          reports and short masked snippets, encrypted, never your full code. Deleting an analysis or a project
+          removes them.
         </p>
       </HudPanel>
       <div>

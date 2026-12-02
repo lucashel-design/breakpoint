@@ -8,5 +8,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // A throwaway test key (32 zero bytes). Real keys live only in .env.local
+    // and Vercel.
+    env: { SNIPPET_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64") },
   },
 });

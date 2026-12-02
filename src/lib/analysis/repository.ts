@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, max, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { analyses, creditUsage, problems, projects } from "@/db/schema";
+import { decryptSnippet, encryptSnippet } from "@/lib/crypto/snippets";
 import { CREDITS_PER_CHUNK, MONTHLY_CREDITS } from "./credits";
 
 // Data Access Layer for analyses. Every query is scoped by userId, so one
@@ -71,10 +72,15 @@ export async function getOwnedAnalysis(userId: string, analysisId: string) {
 
 export type NewProblem = typeof problems.$inferInsert;
 
+/** Snippets are encrypted here, the only place problems are written (ADR 015). */
 export async function insertProblems(rows: NewProblem[]): Promise<void> {
   if (rows.length === 0) return;
+  const encrypted = rows.map((row) => ({
+    ...row,
+    snippet: row.snippet ? encryptSnippet(row.snippet, row.analysisId) : row.snippet,
+  }));
   // Same fingerprint twice in one analysis = same problem: keep the first.
-  await db.insert(problems).values(rows).onConflictDoNothing();
+  await db.insert(problems).values(encrypted).onConflictDoNothing();
 }
 
 /**
@@ -129,12 +135,36 @@ export async function recordChunkDone(
   return true;
 }
 
+/** Problems of one analysis, snippets decrypted. Callers check ownership first. */
 export async function getAnalysisProblems(analysisId: string) {
-  return db
+  const rows = await db
     .select()
     .from(problems)
     .where(eq(problems.analysisId, analysisId))
     .orderBy(asc(problems.filePath), asc(problems.lineStart));
+  return rows.map((row) => ({
+    ...row,
+    snippet: row.snippet ? decryptSnippet(row.snippet, row.analysisId) : row.snippet,
+  }));
+}
+
+/**
+ * One-off upgrade (ADR 015): encrypts snippets stored before encryption
+ * existed. Safe to run again: already encrypted rows are skipped.
+ */
+export async function encryptLegacySnippets(): Promise<number> {
+  const legacy = await db
+    .select({ id: problems.id, analysisId: problems.analysisId, snippet: problems.snippet })
+    .from(problems)
+    .where(notLike(problems.snippet, "enc:v1:%"));
+  for (const row of legacy) {
+    if (!row.snippet) continue;
+    await db
+      .update(problems)
+      .set({ snippet: encryptSnippet(row.snippet, row.analysisId) })
+      .where(eq(problems.id, row.id));
+  }
+  return legacy.length;
 }
 
 // ---------------------------------------------------------------------------

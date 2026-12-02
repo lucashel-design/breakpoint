@@ -12,7 +12,7 @@ const client = new PGlite();
 const testDb = drizzle({ client, schema });
 vi.mock("@/db", () => ({ db: testDb }));
 
-const { analyses, creditUsage, projects, user } = schema;
+const { analyses, creditUsage, problems, projects, user } = schema;
 const repo = await import("./repository");
 
 // Apply every migration in order, exactly as drizzle-kit would.
@@ -143,5 +143,53 @@ describe("repository", () => {
     const now = await newAnalysis("alice", { projectId: project, status: "ready", createdAt: new Date("2026-12-01") });
     expect((await repo.getPreviousAnalysis("alice", project, now.createdAt))?.id).toBe(old.id);
     expect(await repo.getPreviousAnalysis("bob", project, now.createdAt)).toBeNull();
+  });
+
+  it("stores snippets encrypted and reads them back in clear (ADR 015)", async () => {
+    const a = await newAnalysis("alice");
+    const code = 'const key = "[REDACTED:openai]";';
+    await repo.insertProblems([
+      {
+        analysisId: a.id,
+        fingerprint: "f1",
+        category: "secret",
+        severity: "critical",
+        detectedBy: "static",
+        filePath: "a.ts",
+        title: "t",
+        explanation: "e",
+        reason: "r",
+        solution: "s",
+        snippet: code,
+      },
+    ]);
+    const [stored] = await testDb.select().from(problems);
+    expect(stored.snippet).toMatch(/^enc:v1:/);
+    expect(stored.snippet).not.toContain("const key");
+    expect((await repo.getAnalysisProblems(a.id))[0].snippet).toBe(code);
+  });
+
+  it("encrypts snippets stored before encryption existed, once", async () => {
+    const a = await newAnalysis("alice");
+    const legacy = {
+      analysisId: a.id,
+      category: "bug" as const,
+      severity: "low" as const,
+      detectedBy: "ai" as const,
+      filePath: "a.ts",
+      title: "t",
+      explanation: "e",
+      reason: "r",
+      solution: "s",
+    };
+    // Written directly, like rows from before this change.
+    await testDb.insert(problems).values([
+      { ...legacy, fingerprint: "old", snippet: "console.log(1)" },
+      { ...legacy, fingerprint: "none", snippet: null },
+    ]);
+    expect(await repo.encryptLegacySnippets()).toBe(1);
+    expect(await repo.encryptLegacySnippets()).toBe(0);
+    const read = await repo.getAnalysisProblems(a.id);
+    expect(read.map((p) => p.snippet).sort()).toEqual(["console.log(1)", null].sort());
   });
 });

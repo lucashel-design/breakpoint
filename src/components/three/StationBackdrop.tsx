@@ -27,7 +27,8 @@ function hasWebGL(): boolean {
 export function StationBackdrop() {
   const router = useRouter();
   // The URL drives the camera (ADR 009). Reading it needs <Suspense> (Cache Components).
-  const active = moduleForPath(usePathname());
+  const pathname = usePathname();
+  const active = moduleForPath(pathname);
   const [enabled, setEnabled] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -54,11 +55,16 @@ export function StationBackdrop() {
     return () => document.documentElement.removeAttribute("data-station-3d");
   }, [enabled]);
 
+  // A delete explosion ends with a navigation: show the HUD again on the new page.
+  useEffect(() => {
+    document.documentElement.removeAttribute("data-station-exploding");
+  }, [pathname]);
+
   if (!enabled) return null;
 
   return (
     <div
-      className={`fixed inset-0 z-0 transition-opacity duration-700 ${
+      className={`station-backdrop fixed inset-0 z-0 transition-opacity duration-700 ${
         active === null ? "opacity-100" : "pointer-events-none opacity-45"
       }`}
     >

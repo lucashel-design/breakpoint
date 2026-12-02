@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Edges } from "@react-three/drei";
 import { easing } from "maath";
@@ -8,6 +8,8 @@ import * as THREE from "three";
 import type { ModuleId } from "@/components/station/modules";
 import { MODULE_ANGLES, RING_RADIUS } from "./layout";
 import { useStation } from "./useStationHover";
+import { Explosion } from "./Explosion";
+import { onExplode, type ExplodableModule } from "./stationEvents";
 
 // Colors from the design tokens (ADR 009).
 const BLUE = new THREE.Color("#3d8bff");
@@ -22,6 +24,20 @@ type Props = {
 
 /** The whole station: the eye (Core) in the center and three modules on a ring. */
 export function Station({ active, reducedMotion }: Props) {
+  const [blast, setBlast] = useState<{ module: ExplodableModule; seed: number; done: () => void } | null>(null);
+
+  // Deleting a report or a project asks for an explosion (ADR 013). With
+  // reduced motion there is none: the UI simply continues.
+  useEffect(
+    () =>
+      onExplode((module) =>
+        reducedMotion
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => setBlast({ module, seed: Date.now() % 100000, done: resolve })),
+      ),
+    [reducedMotion],
+  );
+
   return (
     <group>
       <Eye active={active === "core"} />
@@ -34,6 +50,11 @@ export function Station({ active, reducedMotion }: Props) {
           angle={MODULE_ANGLES[id]}
           dimmed={active !== null && active !== id}
           reducedMotion={reducedMotion}
+          blast={blast?.module === id ? blast : null}
+          onBlastEnd={() => {
+            blast?.done();
+            setBlast(null);
+          }}
         />
       ))}
       {/* Points the HTML labels follow (see StationLabels). */}
@@ -100,11 +121,15 @@ function Satellite({
   angle,
   dimmed,
   reducedMotion,
+  blast,
+  onBlastEnd,
 }: {
   id: "scan" | "archive" | "hangars";
   angle: number;
   dimmed: boolean;
   reducedMotion: boolean;
+  blast: { seed: number } | null;
+  onBlastEnd: () => void;
 }) {
   const { hovered, setHovered } = useStation();
   const group = useRef<THREE.Group>(null);
@@ -113,9 +138,15 @@ function Satellite({
 
   useFrame((_, delta) => {
     if (!group.current) return;
+    if (blast) {
+      // The box vanishes at once; the fragments take its place.
+      group.current.scale.setScalar(0.001);
+      return;
+    }
     const scale = lit ? 1.08 : 1;
+    // After a blast the box rebuilds itself: the module still exists.
     if (reducedMotion) group.current.scale.setScalar(scale);
-    else easing.damp3(group.current.scale, [scale, scale, scale], 0.15, delta);
+    else easing.damp3(group.current.scale, [scale, scale, scale], group.current.scale.x < 0.5 ? 0.5 : 0.15, delta);
   });
 
   return (
@@ -133,6 +164,7 @@ function Satellite({
       >
         {id === "scan" ? <FileCube lit={lit} dimmed={dimmed} /> : <Hull id={id} lit={lit} dimmed={dimmed} />}
       </group>
+      {blast && <Explosion key={blast.seed} seed={blast.seed} onDone={onBlastEnd} />}
     </group>
   );
 }

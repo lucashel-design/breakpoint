@@ -111,7 +111,7 @@ export async function startAnalysis(input: unknown): Promise<Result<{ analysisId
 
 function remask(chunk: Chunk): Chunk {
   const mask = (f: Chunk["files"][number]) => ({ ...f, content: maskSecrets(f.content, f.path).masked });
-  return { files: chunk.files.map(mask), context: chunk.context.map(mask) };
+  return { files: chunk.files.map(mask), context: chunk.context.map(mask), map: chunk.map, mapComplete: chunk.mapComplete };
 }
 
 export async function analyzeChunkAction(
@@ -125,7 +125,9 @@ export async function analyzeChunkAction(
 
   const { analysisId } = parsed.data;
   const chunk = remask(parsed.data.chunk);
-  const size = [...chunk.files, ...chunk.context].reduce((n, f) => n + f.content.length, 0);
+  const size =
+    [...chunk.files, ...chunk.context].reduce((n, f) => n + f.content.length, 0) +
+    chunk.map.reduce((n, path) => n + path.length + 1, 0);
   if (size > LIMITS.maxChunkChars) return fail("Chunk too large.");
 
   const analysis = await getOwnedAnalysis(user.id, analysisId);
@@ -151,6 +153,11 @@ export async function analyzeChunkAction(
         solution: p.solution,
         // Masked again: the AI could have echoed something that looks secret.
         snippet: maskSecrets(p.snippet, p.file_path).masked.slice(0, 4000),
+        // Only security problems carry an attack scenario (ADR 016).
+        attackScenario:
+          p.category === "security" && p.attack_scenario.trim()
+            ? maskSecrets(p.attack_scenario.trim(), p.file_path).masked.slice(0, 4000)
+            : null,
       })),
     );
     await insertProblems(rows);

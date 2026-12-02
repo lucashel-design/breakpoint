@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFile, PreparedProject } from "@/lib/prepare/prepare";
-import { buildChunks } from "./chunks";
+import { buildChunks, projectMap } from "./chunks";
 
 function project(files: PreparedFile[]): PreparedProject {
   return {
@@ -10,6 +10,7 @@ function project(files: PreparedFile[]): PreparedProject {
     envKeys: [],
     skipped: { "ignored-folder": 0, "unsupported-type": 0, "too-large": 0, binary: 0, "limit-reached": 0 },
     skippedPaths: [],
+    allPaths: [],
     totalChars: 0,
     estimatedTokens: 0,
   };
@@ -34,7 +35,42 @@ describe("buildChunks", () => {
     );
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks[0].files[0].path).toBe("b/api.ts");
-    for (const chunk of chunks) expect(chunk.context.map((f) => f.path)).toEqual(["package.json"]);
+    for (const chunk of chunks) {
+      expect(chunk.context.map((f) => f.path)).toEqual(["package.json"]);
+      expect(chunk.map).toEqual(["a/plain.ts", "b/api.ts", "package.json"]); // whole project, every chunk
+      expect(chunk.mapComplete).toBe(true);
+    }
+  });
+
+  it("analyzes entry points and dangerous code before plain code (security)", () => {
+    const chunks = buildChunks(
+      project([
+        src("a/util.ts", "export const add = (a: number, b: number) => a + b;"),
+        src("app/api/users/route.ts", "export async function GET(req: Request) { return Response.json(1); }"),
+        src("b/view.tsx", "<div dangerouslySetInnerHTML={{ __html: html }} />"),
+      ]),
+    );
+    expect(chunks[0].files.map((f) => f.path).slice(0, 2).sort()).toEqual(["app/api/users/route.ts", "b/view.tsx"]);
+  });
+
+  it("marks the project map as complete only when nothing was cut", () => {
+    const small = { ...project([src("a.ts", "x")]), allPaths: ["a.ts", "styles.css"] };
+    expect(buildChunks(small)[0]).toMatchObject({ map: ["a.ts", "styles.css"], mapComplete: true });
+
+    const big = { ...project([src("a.ts", "x")]), allPaths: Array.from({ length: 301 }, (_, i) => `f${i}.css`) };
+    expect(buildChunks(big)[0].mapComplete).toBe(false);
+  });
+
+  it("caps the project map and keeps entry points and auth files in it", () => {
+    const paths = [
+      ...Array.from({ length: 50 }, (_, i) => `src/components/C${i}.tsx`),
+      "src/proxy.ts",
+      "src/lib/auth.ts",
+    ];
+    const map = projectMap(paths, 10);
+    expect(map).toHaveLength(10);
+    expect(map).toContain("src/proxy.ts");
+    expect(map).toContain("src/lib/auth.ts");
   });
 
   it("splits a file larger than a chunk and keeps real line numbers", () => {

@@ -72,12 +72,16 @@ export async function getOwnedAnalysis(userId: string, analysisId: string) {
 
 export type NewProblem = typeof problems.$inferInsert;
 
-/** Snippets are encrypted here, the only place problems are written (ADR 015). */
+/**
+ * Snippets and attack scenarios are encrypted here, the only place problems
+ * are written (ADR 015, ADR 016).
+ */
 export async function insertProblems(rows: NewProblem[]): Promise<void> {
   if (rows.length === 0) return;
   const encrypted = rows.map((row) => ({
     ...row,
     snippet: row.snippet ? encryptSnippet(row.snippet, row.analysisId) : row.snippet,
+    attackScenario: row.attackScenario ? encryptSnippet(row.attackScenario, row.analysisId) : row.attackScenario,
   }));
   // Same fingerprint twice in one analysis = same problem: keep the first.
   await db.insert(problems).values(encrypted).onConflictDoNothing();
@@ -145,6 +149,7 @@ export async function getAnalysisProblems(analysisId: string) {
   return rows.map((row) => ({
     ...row,
     snippet: row.snippet ? decryptSnippet(row.snippet, row.analysisId) : row.snippet,
+    attackScenario: row.attackScenario ? decryptSnippet(row.attackScenario, row.analysisId) : row.attackScenario,
   }));
 }
 

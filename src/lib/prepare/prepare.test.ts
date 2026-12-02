@@ -56,6 +56,8 @@ describe("prepareProject", () => {
     expect(result.languages).toEqual(["python", "typescript"]);
     expect(result.skipped["ignored-folder"]).toBe(1);
     expect(result.skipped["unsupported-type"]).toBe(1);
+    // The project map sees the image (it can be imported) but not node_modules.
+    expect(result.allPaths).toEqual(["api/main.py", "logo.png", "src/index.ts"]);
   });
 
   it("masks secrets in the content that will be sent", () => {

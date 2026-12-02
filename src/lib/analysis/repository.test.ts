@@ -169,6 +169,34 @@ describe("repository", () => {
     expect((await repo.getAnalysisProblems(a.id))[0].snippet).toBe(code);
   });
 
+  it("records the six categories on new analyses only (ADR 016)", async () => {
+    const a = await newAnalysis("alice");
+    expect(a.checkedCategories).toEqual(["bug", "dependency", "secret", "integration", "build", "security"]);
+  });
+
+  it("stores attack scenarios encrypted too (ADR 016)", async () => {
+    const a = await newAnalysis("alice");
+    const scenario = "An anonymous visitor changes the id in the URL and reads another user's report.";
+    await repo.insertProblems([
+      {
+        analysisId: a.id,
+        fingerprint: "f2",
+        category: "security",
+        severity: "critical",
+        detectedBy: "ai",
+        filePath: "app/api/report/route.ts",
+        title: "Report readable by anyone",
+        explanation: "e",
+        reason: "r",
+        solution: "s",
+        attackScenario: scenario,
+      },
+    ]);
+    const [stored] = await testDb.select().from(problems);
+    expect(stored.attackScenario).toMatch(/^enc:v1:/);
+    expect((await repo.getAnalysisProblems(a.id))[0].attackScenario).toBe(scenario);
+  });
+
   it("encrypts snippets stored before encryption existed, once", async () => {
     const a = await newAnalysis("alice");
     const legacy = {

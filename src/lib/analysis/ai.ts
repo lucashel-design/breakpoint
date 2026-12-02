@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import type { AnalysisMode } from "@/lib/pricing";
 import { buildUserMessage, SYSTEM_PROMPT } from "./prompt";
-import { aiResponseSchema, LIMITS, type AiProblem, type Chunk } from "./types";
+import { aiResponseSchema, LIMITS, PROBLEM_CATEGORIES, type AiProblem, type Chunk } from "./types";
 
 // The only file that talks to the AI provider (ADR 001: the adapter).
 // Switching provider means rewriting this file, nothing else.
@@ -28,7 +28,7 @@ export const RESPONSE_JSON_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          category: { type: "string", enum: ["bug", "dependency", "secret", "integration"] },
+          category: { type: "string", enum: [...PROBLEM_CATEGORIES] },
           severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
           file_path: { type: "string" },
           line_start: { type: "integer" },
@@ -38,6 +38,7 @@ export const RESPONSE_JSON_SCHEMA = {
           reason: { type: "string" },
           solution: { type: "string" },
           snippet: { type: "string" },
+          attack_scenario: { type: "string" },
         },
         required: [
           "category",
@@ -50,6 +51,7 @@ export const RESPONSE_JSON_SCHEMA = {
           "reason",
           "solution",
           "snippet",
+          "attack_scenario",
         ],
         additionalProperties: false,
       },

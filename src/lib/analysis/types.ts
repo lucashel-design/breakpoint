@@ -13,7 +13,13 @@ export const LIMITS = {
   maxChunksPerAnalysis: 50,
   maxProblemsPerChunk: 25,
   maxSnippetLines: 20,
+  /** Paths listed in the project map sent with every chunk (ADR 016). */
+  maxMapPaths: 300,
 } as const;
+
+/** The six categories every analysis checks (ADR 016). */
+export const PROBLEM_CATEGORIES = ["bug", "dependency", "secret", "integration", "build", "security"] as const;
+export type ProblemCategory = (typeof PROBLEM_CATEGORIES)[number];
 
 export const languageSchema = z.enum(["javascript", "typescript", "python"]);
 
@@ -26,8 +32,15 @@ export const chunkFileSchema = z.object({
 
 export const chunkSchema = z.object({
   files: z.array(chunkFileSchema).min(1).max(LIMITS.maxFilesPerChunk),
-  /** package.json, requirements.txt…: sent with every chunk as context. */
+  /** package.json, tsconfig.json…: sent with every chunk as context. */
   context: z.array(chunkFileSchema).max(10),
+  /**
+   * Paths of the whole project (ADR 016), so the AI knows that, for example,
+   * an auth middleware exists in a file it is not reading now.
+   */
+  map: z.array(z.string().min(1).max(500)).max(LIMITS.maxMapPaths).default([]),
+  /** True when `map` lists every file of the project (not cut at maxMapPaths). */
+  mapComplete: z.boolean().default(false),
 });
 
 export type ChunkFile = z.infer<typeof chunkFileSchema>;
@@ -66,7 +79,7 @@ export const analyzeChunkSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export const aiProblemSchema = z.strictObject({
-  category: z.enum(["bug", "dependency", "secret", "integration"]),
+  category: z.enum(PROBLEM_CATEGORIES),
   severity: z.enum(["critical", "high", "medium", "low"]),
   file_path: z.string(),
   line_start: z.number().int(),
@@ -76,6 +89,8 @@ export const aiProblemSchema = z.strictObject({
   reason: z.string(),
   solution: z.string(),
   snippet: z.string(),
+  /** Security problems only: who attacks, how, and what they gain. Else "". */
+  attack_scenario: z.string(),
 });
 
 export const aiResponseSchema = z.strictObject({

@@ -46,6 +46,9 @@ export const SOURCE_EXTENSIONS: Record<string, Language> = {
 /** Config files read for dependencies and environment variables. */
 export const CONFIG_FILES = new Set([
   "package.json",
+  // Compiler settings (path aliases, strictness): needed to judge build errors (ADR 016).
+  "tsconfig.json",
+  "jsconfig.json",
   "requirements.txt",
   "pyproject.toml",
 ]);

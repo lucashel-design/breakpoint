@@ -34,6 +34,12 @@ export type PreparedProject = {
   skipped: Record<SkipReason, number>;
   /** Paths skipped by size or limits: the user should know about these. */
   skippedPaths: { path: string; reason: SkipReason }[];
+  /**
+   * Every file of the project, analyzed or not (styles, images, data…), except
+   * ignored folders like node_modules. Feeds the project map (ADR 016): an
+   * import of "./styles.css" must not look like a missing file.
+   */
+  allPaths: string[];
   totalChars: number;
   estimatedTokens: number;
 };
@@ -62,6 +68,7 @@ export function prepareProject(input: RawFile[]): PreparedProject {
     "limit-reached": 0,
   };
   const skippedPaths: PreparedProject["skippedPaths"] = [];
+  const allPaths: string[] = [];
   const files: PreparedFile[] = [];
   const secrets: SecretFinding[] = [];
   const envKeys = new Set<string>();
@@ -76,6 +83,7 @@ export function prepareProject(input: RawFile[]): PreparedProject {
 
   for (const { file, path } of order) {
     const c = classify(path);
+    if (c.accepted || c.reason !== "ignored-folder") allPaths.push(path);
     if (!c.accepted) {
       skipped[c.reason]++;
       continue;
@@ -125,6 +133,7 @@ export function prepareProject(input: RawFile[]): PreparedProject {
     envKeys: [...envKeys].sort(),
     skipped,
     skippedPaths,
+    allPaths,
     totalChars,
     estimatedTokens: Math.ceil(totalChars / CHARS_PER_TOKEN),
   };

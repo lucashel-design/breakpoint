@@ -16,3 +16,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [010](010-history-projects-deletion.md) | History, projects and deletion | Accepted |
 | [011](011-comparison.md) | Comparison between analyses | Accepted |
 | [012](012-3d-station-menu.md) | The 3D station menu | Accepted |
+| [013](013-delete-explosion.md) | Delete explosion | Accepted |

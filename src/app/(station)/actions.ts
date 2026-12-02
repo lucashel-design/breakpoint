@@ -163,7 +163,10 @@ export async function analyzeChunkAction(
     await insertProblems(rows);
 
     const paths = [...new Set([...chunk.files, ...chunk.context].map((f) => f.path))];
-    const counted = await recordChunkDone(analysisId, result, paths);
+    // Keep only fingerprints of files that are really in this chunk (ADR 019).
+    const inChunk = new Set(chunk.files.map((f) => f.path));
+    const hashes = Object.fromEntries(Object.entries(parsed.data.fileHashes).filter(([path]) => inChunk.has(path)));
+    const counted = await recordChunkDone(analysisId, result, paths, hashes);
     if (!counted) return fail("All chunks were already analyzed.");
     return { ok: true, data: { problemsFound: rows.length } };
   } catch (error) {

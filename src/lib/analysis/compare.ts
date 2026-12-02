@@ -1,5 +1,10 @@
-// Compares the problems of two analyses of the same project (ADR 011).
+// Compares the problems of two analyses of the same project (ADR 011, ADR 019).
 // Pure function: no database, fully unit-tested.
+//
+// ADR 019: the AI is not deterministic. Run twice on the same code it can
+// word, split or classify a problem differently, or skip one. So a problem
+// only counts as "fixed" or "new" when its file actually changed; in an
+// unchanged file the difference is the AI's, and it is reported apart.
 
 export type ComparableProblem = {
   id: string;
@@ -15,16 +20,44 @@ export type ComparableProblem = {
 export type Comparison<P extends ComparableProblem> = {
   /** Current problems also found last time: current id → previous problem. */
   persisting: Map<string, P>;
-  /** Current problems that did not exist last time. */
+  /** Current problems that did not exist last time, in files that changed. */
   newIds: Set<string>;
-  /** Previous problems that disappeared from files that were analyzed again. */
+  /** Current problems not reported last time, although their file did not change. */
+  newlyDetectedIds: Set<string>;
+  /** Previous problems that disappeared from files that changed. */
   fixed: P[];
+  /** Previous problems not reported this time, although their file did not change. */
+  notReported: P[];
   /** Previous problems in files that were not analyzed this time. */
   notChecked: P[];
 };
 
+/**
+ * Whether a file changed between the two analyses: true, false, or null when
+ * unknown (analyses made before file fingerprints existed).
+ */
+export type FileChanged = (filePath: string) => boolean | null;
+
+export function fileChangeChecker(
+  previous: Record<string, string> | null | undefined,
+  current: Record<string, string> | null | undefined,
+): FileChanged {
+  return (path) => {
+    const before = previous?.[path];
+    const now = current?.[path];
+    if (!before || !now) return null;
+    return before !== now;
+  };
+}
+
 /** How far a problem may move (in lines) and still count as the same one. */
 export const LINE_TOLERANCE = 5;
+
+/**
+ * Same file and nearby lines, but the AI filed it under another category.
+ * Larger than any line distance, so a same-category pair always wins.
+ */
+const CATEGORY_CHANGE_PENALTY = LINE_TOLERANCE + 1;
 
 /** Minimum share of meaningful title words two problems must have in common. */
 export const TITLE_SIMILARITY = 0.34;
@@ -53,33 +86,38 @@ export function titleSimilarity(a: string, b: string): number {
 }
 
 /**
- * Distance between two problems in the same file and category, or null if they
- * cannot be the same problem. The AI is not deterministic: the same problem may
+ * Distance between two problems in the same file, or null if they cannot be
+ * the same problem. A different category is allowed (ADR 019: the AI may file
+ * the same flaw as "security" once and "secret" the next time) but costs a
+ * penalty, so a same-category pair always wins. The AI is not deterministic: the same problem may
  * come back with a slightly different snippet (so a different fingerprint) or a
  * shifted line range, hence this second, "probable" level of matching.
  */
 function distance(a: ComparableProblem, b: ComparableProblem): number | null {
-  if (a.filePath !== b.filePath || a.category !== b.category) return null;
+  if (a.filePath !== b.filePath) return null;
+  const penalty = a.category === b.category ? 0 : CATEGORY_CHANGE_PENALTY;
   // Two different problems can sit a few lines apart in the same file (found
   // with a real report: "error never checked" vs "sandbox sender", same call).
   if (titleSimilarity(a.title, b.title) < TITLE_SIMILARITY) return null;
   if (a.lineStart === null || b.lineStart === null) {
-    return a.lineStart === b.lineStart ? 0 : null;
+    return a.lineStart === b.lineStart ? penalty : null;
   }
   const aEnd = a.lineEnd ?? a.lineStart;
   const bEnd = b.lineEnd ?? b.lineStart;
   // Gap between the two ranges (0 when they overlap).
   const gap = Math.max(0, Math.max(a.lineStart, b.lineStart) - Math.min(aEnd, bEnd));
-  return gap <= LINE_TOLERANCE ? gap + Math.abs(a.lineStart - b.lineStart) / 1000 : null;
+  return gap <= LINE_TOLERANCE ? penalty + gap + Math.abs(a.lineStart - b.lineStart) / 1000 : null;
 }
 
 /**
  * @param wasAnalyzed tells whether a file was analyzed in the current run.
+ * @param fileChanged tells whether a file changed since the previous run.
  */
 export function compareProblems<P extends ComparableProblem>(
   previous: P[],
   current: P[],
   wasAnalyzed: (filePath: string) => boolean,
+  fileChanged: FileChanged = () => null,
 ): Comparison<P> {
   const persisting = new Map<string, P>();
   const unmatchedPrev = new Set(previous);
@@ -97,7 +135,7 @@ export function compareProblems<P extends ComparableProblem>(
     }
   }
 
-  // 2 · Probable: same file and category, nearby lines. Closest pairs first,
+  // 2 · Probable: same file, nearby lines, similar title. Closest pairs first,
   // each problem used at most once.
   const pairs: { c: P; p: P; d: number }[] = [];
   for (const c of unmatchedCurr) {
@@ -115,11 +153,21 @@ export function compareProblems<P extends ComparableProblem>(
     }
   }
 
+  // 3 · What is left. A difference only counts as a real change ("fixed",
+  // "new") when the file changed, or when we cannot know (old analyses).
   const fixed: P[] = [];
+  const notReported: P[] = [];
   const notChecked: P[] = [];
-  for (const p of unmatchedPrev) (wasAnalyzed(p.filePath) ? fixed : notChecked).push(p);
+  for (const p of unmatchedPrev) {
+    if (!wasAnalyzed(p.filePath)) notChecked.push(p);
+    else if (fileChanged(p.filePath) === false) notReported.push(p);
+    else fixed.push(p);
+  }
+  const newIds = new Set<string>();
+  const newlyDetectedIds = new Set<string>();
+  for (const c of unmatchedCurr) (fileChanged(c.filePath) === false ? newlyDetectedIds : newIds).add(c.id);
 
-  return { persisting, newIds: new Set([...unmatchedCurr].map((c) => c.id)), fixed, notChecked };
+  return { persisting, newIds, newlyDetectedIds, fixed, notReported, notChecked };
 }
 
 export function comparisonCounts(c: Comparison<ComparableProblem>) {
@@ -127,6 +175,8 @@ export function comparisonCounts(c: Comparison<ComparableProblem>) {
     fixed: c.fixed.length,
     persisting: c.persisting.size,
     new: c.newIds.size,
+    /** Differences caused by the AI, not by the code (ADR 019). */
+    aiVariation: c.newlyDetectedIds.size + c.notReported.length,
     notChecked: c.notChecked.length,
   };
 }

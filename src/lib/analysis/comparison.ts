@@ -1,5 +1,5 @@
 import "server-only";
-import { analyzedFilesChecker, compareProblems, comparisonCounts } from "./compare";
+import { analyzedFilesChecker, compareProblems, comparisonCounts, fileChangeChecker } from "./compare";
 import {
   getComparableProblems,
   getOwnedAnalysis,
@@ -25,6 +25,7 @@ export async function compareWithPrevious(userId: string, analysisId: string) {
     rows.filter((r) => r.analysisId === previous.id),
     rows.filter((r) => r.analysisId === current.id),
     analyzedFilesChecker(current.analyzedFiles, current.status),
+    fileChangeChecker(previous.fileHashes, current.fileHashes),
   );
   return { previousAt: previous.createdAt, result, counts: comparisonCounts(result) };
 }
@@ -43,6 +44,7 @@ export async function projectTimelineCounts(userId: string, projectId: string) {
         rows.filter((r) => r.analysisId === previous!.id),
         rows.filter((r) => r.analysisId === current.id),
         analyzedFilesChecker(current.analyzedFiles, current.status),
+        fileChangeChecker(previous.fileHashes, current.fileHashes),
       );
       counts.set(current.id, comparisonCounts(result));
     }

@@ -104,6 +104,7 @@ export async function recordChunkDone(
   analysisId: string,
   usage: { inputTokens: number; outputTokens: number },
   analyzedPaths: string[] = [],
+  fileHashes: Record<string, string> = {},
 ): Promise<boolean> {
   const [analysis] = await db
     .select({ userId: analyses.userId, mode: analyses.mode })
@@ -120,6 +121,8 @@ export async function recordChunkDone(
       outputTokens: sql`${analyses.outputTokens} + ${usage.outputTokens}`,
       // Append this chunk's file paths, without duplicates (split files repeat).
       analyzedFiles: sql`array(select distinct unnest(${analyses.analyzedFiles} || ${textArray(analyzedPaths)}))`,
+      // Merge this chunk's file fingerprints (ADR 019).
+      fileHashes: sql`${analyses.fileHashes} || ${JSON.stringify(fileHashes)}::jsonb`,
     })
     .where(
       and(
@@ -273,7 +276,7 @@ const COMPARABLE = ["ready", "partial"] as const;
 /** The most recent comparable analysis of the same project before `before`. */
 export async function getPreviousAnalysis(userId: string, projectId: string, before: Date) {
   const [row] = await db
-    .select({ id: analyses.id, createdAt: analyses.createdAt })
+    .select({ id: analyses.id, createdAt: analyses.createdAt, fileHashes: analyses.fileHashes })
     .from(analyses)
     .where(
       and(
@@ -314,6 +317,7 @@ export async function listProjectAnalysesForComparison(userId: string, projectId
       id: analyses.id,
       status: analyses.status,
       analyzedFiles: analyses.analyzedFiles,
+      fileHashes: analyses.fileHashes,
       createdAt: analyses.createdAt,
     })
     .from(analyses)

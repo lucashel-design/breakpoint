@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { analyzedFilesChecker, compareProblems, titleSimilarity, type ComparableProblem } from "./compare";
+import {
+  analyzedFilesChecker,
+  compareProblems,
+  fileChangeChecker,
+  titleSimilarity,
+  type ComparableProblem,
+} from "./compare";
 
 let n = 0;
 function p(over: Partial<ComparableProblem> = {}): ComparableProblem {
@@ -34,13 +40,23 @@ describe("compareProblems", () => {
     expect(c.persisting.get(curr.id)).toBe(prev);
   });
 
-  it("does not match across files, categories or far lines", () => {
-    const prev = [p(), p({ filePath: "b.ts" }), p({ category: "integration" })];
-    const curr = [p({ lineStart: 80, lineEnd: 82 }), p({ filePath: "c.ts" }), p({ category: "dependency" })];
+  it("does not match across files or far lines", () => {
+    const prev = [p(), p({ filePath: "b.ts" })];
+    const curr = [p({ lineStart: 80, lineEnd: 82 }), p({ filePath: "c.ts" })];
     const c = compareProblems(prev, curr, all);
     expect(c.persisting.size).toBe(0);
-    expect(c.fixed).toHaveLength(3);
-    expect(c.newIds.size).toBe(3);
+    expect(c.fixed).toHaveLength(2);
+    expect(c.newIds.size).toBe(2);
+  });
+
+  it("matches a problem the AI moved to another category, preferring the same category (ADR 019)", () => {
+    const prev = p({ category: "security", title: "Stripe secret key exposed to the browser via NEXT_PUBLIC variable" });
+    const moved = p({ category: "secret", title: "Stripe secret key is exposed to the browser through NEXT_PUBLIC_" });
+    expect(compareProblems([prev], [moved], all).persisting.get(moved.id)).toBe(prev);
+
+    const sameCategory = p({ category: "security", title: prev.title, lineStart: 13, lineEnd: 13 });
+    const c = compareProblems([prev], [moved, sameCategory], all);
+    expect(c.persisting.get(sameCategory.id)).toBe(prev);
   });
 
   it("uses each problem once and prefers the closest pair", () => {
@@ -109,5 +125,79 @@ describe("analyzedFilesChecker", () => {
   it("treats old analyses without a list as complete only if ready", () => {
     expect(analyzedFilesChecker([], "ready")("x.ts")).toBe(true);
     expect(analyzedFilesChecker([], "partial")("x.ts")).toBe(false);
+  });
+});
+
+describe("file fingerprints (ADR 019)", () => {
+  const H = (c: string) => c.repeat(64);
+
+  it("knows when a file changed, and says unknown for old analyses", () => {
+    const changed = fileChangeChecker({ "a.ts": H("1"), "b.ts": H("2") }, { "a.ts": H("1"), "b.ts": H("3") });
+    expect(changed("a.ts")).toBe(false);
+    expect(changed("b.ts")).toBe(true);
+    expect(changed("c.ts")).toBeNull();
+    expect(fileChangeChecker({}, { "a.ts": H("1") })("a.ts")).toBeNull();
+  });
+
+  it("only calls a problem fixed or new when its file changed", () => {
+    const gone = p({ filePath: "same.ts", title: "Missing order returns an empty 200 response" });
+    const appeared = p({ filePath: "same.ts", title: "Session read from an unsigned cookie", lineStart: 90, lineEnd: 90 });
+    const reallyFixed = p({ filePath: "edited.ts" });
+    const reallyNew = p({ filePath: "edited.ts", title: "SQL built from user input", lineStart: 60, lineEnd: 60 });
+    const changed = fileChangeChecker(
+      { "same.ts": H("a"), "edited.ts": H("b") },
+      { "same.ts": H("a"), "edited.ts": H("c") },
+    );
+    const c = compareProblems([gone, reallyFixed], [appeared, reallyNew], all, changed);
+    expect(c.fixed).toEqual([reallyFixed]);
+    expect(c.notReported).toEqual([gone]);
+    expect([...c.newIds]).toEqual([reallyNew.id]);
+    expect([...c.newlyDetectedIds]).toEqual([appeared.id]);
+  });
+
+  it("shows no fixed and no new for two runs on the same code (real case, vulnerable-shop)", () => {
+    // The two production reports of 2 Dec 2026, same zip, nothing edited.
+    const before: [string, string, string, number, number][] = [
+      ["security", "app/actions.ts", "Server Action updates any user's email from a client-supplied id", 6, 8],
+      ["security", "app/actions.ts", "Login compares plaintext passwords and has no rate limit", 10, 13],
+      ["security", "app/api/orders/[id]/route.ts", "SQL injection and missing authorization on order lookup", 4, 8],
+      ["security", "app/checkout/Pay.tsx", "Stripe secret key exposed to the browser via NEXT_PUBLIC variable", 8, 8],
+      ["security", "app/search/page.tsx", "SQL injection and reflected XSS via search query", 5, 9],
+      ["security", "app/actions.ts", "SSRF-style URL injection in shippingQuote and unchecked response shape", 15, 18],
+      ["security", "app/actions.ts", "Identity read from cookie without validation in whoAmI", 21, 24],
+      ["bug", "app/actions.ts", "currentUserId is async but not awaited", 21, 24],
+      ["build", "app/search/page.tsx", "Import of formatPrice from a file that does not exist", 2, 3],
+      ["security", "app/search/page.tsx", "Product names rendered and keyed without validation of stored data", 12, 14],
+      ["bug", "app/api/orders/[id]/route.ts", "Missing order returns an empty 200 response", 7, 8],
+    ];
+    const after: [string, string, string, number, number][] = [
+      ["security", "app/actions.ts", "updateEmail changes any user's email without an authorization check", 6, 8],
+      ["security", "app/api/orders/[id]/route.ts", "Order details including card data are returned without any authentication or ownership check", 4, 8],
+      ["security", "app/api/orders/[id]/route.ts", "SQL injection through the order id in the URL", 5, 7],
+      ["secret", "app/checkout/Pay.tsx", "Stripe secret key is exposed to the browser through NEXT_PUBLIC_ and used in client code", 6, 9],
+      ["security", "app/search/page.tsx", "SQL injection through the search query parameter q", 5, 6],
+      ["security", "lib/session.ts", "Session identity is read from an unsigned, client-controlled cookie", 4, 6],
+      ["security", "app/actions.ts", "Passwords are stored and compared in plain text, and login has no rate limit", 11, 12],
+      ["bug", "app/actions.ts", "whoAmI calls toUpperCase on an unawaited Promise and fails for anonymous users", 21, 24],
+      ["build", "app/search/page.tsx", "Import of @/lib/format points to a file that does not exist", 2, 2],
+      ["security", "app/search/page.tsx", "User input is inserted as raw HTML through dangerouslySetInnerHTML", 9, 9],
+      ["integration", "app/actions.ts", "shippingQuote does not check the HTTP status or timeout and assumes the response shape", 15, 17],
+    ];
+    const toProblems = (rows: typeof before) =>
+      rows.map(([category, filePath, title, lineStart, lineEnd]) => p({ category, filePath, title, lineStart, lineEnd }));
+    const hashes = Object.fromEntries(
+      ["app/actions.ts", "app/api/orders/[id]/route.ts", "app/checkout/Pay.tsx", "app/search/page.tsx", "lib/session.ts"].map(
+        (f, i) => [f, H(String(i))],
+      ),
+    );
+    const previous = toProblems(before);
+    const current = toProblems(after);
+    const c = compareProblems(previous, current, all, fileChangeChecker(hashes, hashes));
+    expect(c.fixed).toHaveLength(0);
+    expect(c.newIds.size).toBe(0);
+    // The AI's differences are still visible, apart.
+    expect(c.notReported.length + c.newlyDetectedIds.size).toBeGreaterThan(0);
+    // The Stripe key the AI moved from "security" to "secret" is the same problem.
+    expect(c.persisting.get(current[3].id)).toBe(previous[3]);
   });
 });

@@ -70,6 +70,17 @@ describe("repository", () => {
     expect(await repo.creditsLeft("alice")).toBe(0); // never negative
   });
 
+  it("merges the file fingerprints of every chunk (ADR 019)", async () => {
+    const a = await newAnalysis("alice", { chunksTotal: 2 });
+    const usage = { inputTokens: 1, outputTokens: 1 };
+    await repo.recordChunkDone(a.id, usage, ["a.ts"], { "a.ts": "1".repeat(64) });
+    await repo.recordChunkDone(a.id, usage, ["b.ts"], { "b.ts": "2".repeat(64) });
+    expect((await repo.getOwnedAnalysis("alice", a.id))?.fileHashes).toEqual({
+      "a.ts": "1".repeat(64),
+      "b.ts": "2".repeat(64),
+    });
+  });
+
   it("does not give credits back when an analysis is deleted", async () => {
     const a = await newAnalysis("alice", { chunksTotal: 1 });
     await repo.recordChunkDone(a.id, { inputTokens: 1, outputTokens: 1 });

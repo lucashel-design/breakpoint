@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analyzeChunkAction, finishAnalysis, startAnalysis } from "@/app/(station)/actions";
 import { buildChunks } from "@/lib/analysis/chunks";
+import { hashesForChunk, hashProjectFiles } from "@/lib/analysis/file-hashes";
 import type { PreparedProject } from "@/lib/prepare/prepare";
 import type { AnalysisMode } from "@/lib/pricing";
 import type { ProjectTarget } from "./ProjectChoice";
@@ -28,6 +29,7 @@ export function useRunAnalysis() {
       running.current = true;
 
       const chunks = buildChunks(project);
+      const allHashes = await hashProjectFiles(project); // ADR 019: did a file change?
       const started = await startAnalysis({
         sourceName,
         mode,
@@ -49,7 +51,11 @@ export function useRunAnalysis() {
       setState({ status: "running", done: 0, total: chunks.length, problems });
 
       for (let i = 0; i < chunks.length; i++) {
-        const result = await analyzeChunkAction({ analysisId, chunk: chunks[i] });
+        const result = await analyzeChunkAction({
+          analysisId,
+          chunk: chunks[i],
+          fileHashes: hashesForChunk(chunks[i], allHashes),
+        });
         if (!result.ok) {
           lastError = result.error;
           break; // keep what was analyzed: the analysis becomes "partial"

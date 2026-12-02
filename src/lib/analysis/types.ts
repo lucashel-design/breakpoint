@@ -71,6 +71,14 @@ export type StartAnalysisInput = z.infer<typeof startAnalysisSchema>;
 export const analyzeChunkSchema = z.object({
   analysisId: z.uuid(),
   chunk: chunkSchema,
+  /**
+   * SHA-256 of the whole file for each file in this chunk (ADR 019). Only
+   * used to know whether a file changed between two analyses.
+   */
+  fileHashes: z
+    .record(z.string().max(500), z.string().regex(/^[0-9a-f]{64}$/))
+    .refine((r) => Object.keys(r).length <= LIMITS.maxFilesPerChunk, "Too many file hashes.")
+    .default({}),
 });
 
 // ---------------------------------------------------------------------------

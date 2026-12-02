@@ -5,6 +5,7 @@ import { HudButton } from "@/components/hud/HudButton";
 import { HudPanel } from "@/components/hud/HudPanel";
 import type { ProjectTarget } from "./ProjectChoice";
 import { PrepareSummary } from "./PrepareSummary";
+import { useStationBusy } from "@/components/three/stationEvents";
 import { usePrepareProject } from "./usePrepareProject";
 
 const STAGE_TEXT = {
@@ -23,6 +24,8 @@ export function UploadPanel({ projects, initialTarget }: Props) {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  // A prepared or running analysis would be lost by closing the Scan Bay.
+  useStationBusy(state.status === "working" || state.status === "done");
 
   function onDrop(event: DragEvent) {
     event.preventDefault();

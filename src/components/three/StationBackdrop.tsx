@@ -4,12 +4,29 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { moduleForPath } from "@/components/station/modules";
+import { isStationBusy } from "./stationEvents";
 
 // three.js is only downloaded when the 3D layer is actually used (desktop).
 const StationScene = dynamic(() => import("./StationScene"), { ssr: false });
 
 const DESKTOP = "(min-width: 1024px)";
 const REDUCED = "(prefers-reduced-motion: reduce)";
+
+const STATION_HREF = "/dashboard";
+
+/**
+ * Whether the open module may close now: not during an explosion, not while
+ * it holds unsaved work, not under an open dialog. For Esc, also not while
+ * the user is typing in a field.
+ */
+function canClose(fromKeyboard: boolean): boolean {
+  const root = document.documentElement;
+  if (root.hasAttribute("data-station-exploding") || isStationBusy()) return false;
+  if (document.querySelector("dialog[open]")) return false;
+  if (!fromKeyboard) return true;
+  const focused = document.activeElement;
+  return !(focused instanceof HTMLElement && focused.matches("input, textarea, select, [contenteditable]"));
+}
 
 function hasWebGL(): boolean {
   try {
@@ -60,6 +77,17 @@ export function StationBackdrop() {
     document.documentElement.removeAttribute("data-station-exploding");
   }, [pathname]);
 
+  // Esc closes the open module and flies back to the station (ADR 012 revision).
+  useEffect(() => {
+    if (!enabled || active === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || !canClose(true)) return;
+      router.push(STATION_HREF);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [enabled, active, router]);
+
   if (!enabled) return null;
 
   return (
@@ -69,6 +97,19 @@ export function StationBackdrop() {
       }`}
     >
       <StationScene active={active} onOpen={(href) => router.push(href)} reducedMotion={reducedMotion} />
+      {active !== null && (
+        // Empty space around the panels. The HUD only catches clicks on its
+        // own panels (globals.css), so a click anywhere else lands here and
+        // closes the module. Keyboard users have Esc (above) and the nav.
+        <div
+          aria-hidden
+          data-testid="station-close-area"
+          className="pointer-events-auto absolute inset-0 cursor-zoom-out"
+          onClick={(event) => {
+            if (event.button === 0 && canClose(false)) router.push(STATION_HREF);
+          }}
+        />
+      )}
     </div>
   );
 }

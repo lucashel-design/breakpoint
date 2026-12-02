@@ -14,3 +14,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [008](008-server-analysis.md) | Server analysis with AI | Accepted |
 | [009](009-visual-direction-3d.md) | Visual direction and 3D architecture | Accepted |
 | [010](010-history-projects-deletion.md) | History, projects and deletion | Accepted |
+| [011](011-comparison.md) | Comparison between analyses | Accepted |

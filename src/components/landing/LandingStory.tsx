@@ -183,7 +183,8 @@ export function LandingStory() {
           before they ship.
         </h1>
         <p className="mt-6 max-w-md text-lg text-muted">
-          Upload a project. Breakpoint finds the code, dependencies, secrets and integrations that can break it.
+          Upload a project. Breakpoint finds the bugs, build errors, fragile integrations, exposed secrets and
+          security holes that can break it.
         </p>
       </Chapter>
 

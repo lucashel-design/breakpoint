@@ -10,6 +10,7 @@ import { ComparisonBadges } from "@/components/hud/ComparisonBadges";
 import { DeleteButton } from "@/components/hud/DeleteButton";
 import { HudPanel } from "@/components/hud/HudPanel";
 import { SeverityChip, type Severity } from "@/components/hud/SeverityChip";
+import { categoryLabel } from "@/components/hud/categories";
 import { deleteAnalysisAction } from "../../actions";
 
 export const metadata = { title: "Report · Breakpoint" };
@@ -91,6 +92,26 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
         </div>
       )}
 
+      {/* Every category that was checked, even with zero problems (ADR 016). */}
+      <div className="flex flex-col gap-3">
+        <p className="hud text-muted">Checked</p>
+        <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          {analysis.checkedCategories.map((category) => {
+            const n = found.filter((p) => p.category === category).length;
+            return (
+              <li key={category} className="hud flex items-center gap-2">
+                <span aria-hidden className={n > 0 ? "text-high" : "text-glow"}>
+                  {n > 0 ? "●" : "✓"}
+                </span>
+                <span className={n > 0 ? "text-text" : "text-muted"}>
+                  {categoryLabel(category)} · {n}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
       <ol className="flex flex-col gap-4">
         {found.map((p) => (
           <li key={p.id} className="flex flex-col gap-4 border border-line p-5 sm:p-6">
@@ -103,7 +124,7 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
                   <span className="hud border border-line px-2 py-0.5 text-muted">● Still there</span>
                 ))}
               <span className="hud text-muted">
-                {p.category} · {p.filePath}
+                {categoryLabel(p.category)} · {p.filePath}
                 {p.lineStart ? `:${p.lineStart}` : ""}
               </span>
             </div>
@@ -116,8 +137,14 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[10rem_1fr]">
               <dt className="hud pt-1 text-muted">What it does</dt>
               <dd>{p.explanation}</dd>
-              <dt className="hud pt-1 text-muted">Why it breaks</dt>
+              <dt className="hud pt-1 text-muted">{p.category === "security" || p.category === "secret" ? "Why it is unsafe" : "Why it breaks"}</dt>
               <dd>{p.reason}</dd>
+              {p.attackScenario && (
+                <>
+                  <dt className="hud pt-1 text-critical">How it is attacked</dt>
+                  <dd className="border-l-2 border-critical/60 pl-4">{p.attackScenario}</dd>
+                </>
+              )}
               <dt className="hud pt-1 text-muted">How to fix</dt>
               <dd className="whitespace-pre-wrap">{p.solution}</dd>
             </dl>

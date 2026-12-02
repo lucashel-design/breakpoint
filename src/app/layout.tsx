@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Breakpoint",
   description:
-    "AI assistant that finds code, dependencies, secrets and integrations that can break your project.",
+    "AI assistant that finds the bugs, build errors, fragile integrations, exposed secrets and security holes that can break your project.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

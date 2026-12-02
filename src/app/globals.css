@@ -43,8 +43,9 @@ body {
 /* HUD label: Geist Mono, uppercase, letter-spaced. */
 @utility hud {
   font-family: var(--font-geist-mono), monospace;
-  font-size: 0.6875rem;
-  letter-spacing: 0.14em;
+  /* 12px: the smallest size Lighthouse counts as legible (ADR 018). */
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 

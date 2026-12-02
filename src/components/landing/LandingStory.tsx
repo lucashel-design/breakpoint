@@ -8,22 +8,15 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import Lenis from "lenis";
 import { SignInButton } from "@/components/SignInButton";
+import { hasHardwareWebGL } from "@/components/three/gpu";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
-// three.js is downloaded only on desktop with WebGL (ADR 014).
+// three.js is downloaded only on desktop with a real graphics card (ADR 014, 018).
 const LandingScene = dynamic(() => import("./LandingScene"), { ssr: false });
 
 const ENHANCED = "(min-width: 1024px) and (prefers-reduced-motion: no-preference)";
 
-function hasWebGL() {
-  try {
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") ?? c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The scroll story. Without JavaScript, on small screens or with reduced
@@ -41,7 +34,7 @@ export function LandingStory() {
 
   useEffect(() => {
     const media = window.matchMedia(ENHANCED);
-    const webgl = hasWebGL();
+    const webgl = hasHardwareWebGL();
     const update = () => setEnhanced(media.matches && webgl);
     update();
     media.addEventListener("change", update);

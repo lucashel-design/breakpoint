@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { moduleForPath } from "@/components/station/modules";
 import { isStationBusy } from "./stationEvents";
+import { hasHardwareWebGL } from "./gpu";
 
 // three.js is only downloaded when the 3D layer is actually used (desktop).
 const StationScene = dynamic(() => import("./StationScene"), { ssr: false });
@@ -28,14 +29,6 @@ function canClose(fromKeyboard: boolean): boolean {
   return !(focused instanceof HTMLElement && focused.matches("input, textarea, select, [contenteditable]"));
 }
 
-function hasWebGL(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Decides whether the 3D station is shown (desktop + WebGL) and keeps it
@@ -52,7 +45,7 @@ export function StationBackdrop() {
   useEffect(() => {
     const desktop = window.matchMedia(DESKTOP);
     const reduced = window.matchMedia(REDUCED);
-    const webgl = hasWebGL();
+    const webgl = hasHardwareWebGL();
     const update = () => {
       setEnabled(desktop.matches && webgl);
       setReducedMotion(reduced.matches);

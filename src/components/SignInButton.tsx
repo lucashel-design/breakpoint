@@ -1,25 +1,40 @@
 "use client";
 
-import { useState } from "react";
-import { authClient } from "@/lib/auth-client";
+import { useEffect, useState } from "react";
+import { useFormStatus } from "react-dom";
+import { signInWithGitHub } from "@/app/auth/actions";
 import { HudButton } from "@/components/hud/HudButton";
 
+/**
+ * Two bugs this avoids:
+ * 1. A click before hydration did nothing (the old button only had onClick).
+ *    A form with a Server Action submits even without JavaScript.
+ * 2. Coming back from GitHub with the Back button restored the page from the
+ *    back/forward cache with the button stuck on "Redirecting…". On `pageshow`
+ *    from that cache, the form is remounted fresh.
+ */
 export function SignInButton() {
-  const [pending, setPending] = useState(false);
+  const [instance, setInstance] = useState(0);
 
-  async function signIn() {
-    setPending(true);
-    // Redirects to GitHub; GitHub sends the user back to /api/auth/callback/github,
-    // and Better Auth then redirects to the station.
-    const { error } = await authClient.signIn.social({
-      provider: "github",
-      callbackURL: "/dashboard",
-    });
-    if (error) setPending(false);
-  }
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setInstance((n) => n + 1);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   return (
-    <HudButton variant="primary" onClick={signIn} disabled={pending}>
+    <form key={instance} action={signInWithGitHub}>
+      <Submit />
+    </form>
+  );
+}
+
+function Submit() {
+  const { pending } = useFormStatus();
+  return (
+    <HudButton type="submit" variant="primary" aria-busy={pending}>
       {pending ? "Redirecting…" : "Sign in with GitHub"}
     </HudButton>
   );

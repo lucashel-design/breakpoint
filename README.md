@@ -10,7 +10,11 @@ with GitHub · 20 free credits per month
 
 ![The Breakpoint landing: a glowing cube of code modules under a beam of light](public/landing/hero.webp)
 
-<!-- SCREENSHOTS -->
+| The station menu | A report |
+|---|---|
+| ![The 3D station: four modules (Scan Bay, Archive, Hangars, Core) around a central eye](docs/screenshots/station.webp) | ![A report: problem counts by severity, the six checked categories and the first vulnerability](docs/screenshots/report.webp) |
+
+![A vulnerability in detail: the code, what it does, why it is unsafe, how it is attacked and how to fix it](docs/screenshots/report-detail.webp)
 
 ## What it does
 

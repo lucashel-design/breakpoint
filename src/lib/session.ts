@@ -1,7 +1,14 @@
 import "server-only";
+import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+
+/**
+ * One session lookup per request: the layout (header) and the page both need
+ * the user, and React's cache() shares the answer between them (ADR 018).
+ */
+const readSession = cache(async () => auth.api.getSession({ headers: await headers() }));
 
 export type CurrentUser = {
   id: string;
@@ -16,7 +23,7 @@ export type CurrentUser = {
  * The proxy only does a quick cookie check; this is the real verification.
  */
 export async function getCurrentUser(): Promise<CurrentUser> {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await readSession();
 
   if (!session) {
     redirect("/");

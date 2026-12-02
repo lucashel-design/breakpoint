@@ -12,7 +12,8 @@
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:encrypt-snippets": "tsx --conditions=react-server scripts/encrypt-snippets.mts"
+    "db:encrypt-snippets": "tsx --conditions=react-server scripts/encrypt-snippets.mts",
+    "db:migrate:prod": "node scripts/migrate-prod.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

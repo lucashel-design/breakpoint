@@ -89,6 +89,16 @@ html[data-station-exploding] .station-backdrop {
   opacity: 1;
 }
 
+/* During an analysis (ADR 020) the station comes back to full brightness:
+   the Scan Bay cube shows the files being analyzed. */
+html[data-station-3d][data-station-scanning] .station-backdrop {
+  opacity: 1;
+}
+/* The 2D scan grid stands in for the cube where there is no 3D. */
+html[data-station-3d] .scan-grid {
+  display: none;
+}
+
 /* Landing story (ADR 014). Default: chapters stacked over their poster images.
    Pinned (desktop + WebGL + motion allowed): chapters share one screen above
    the 3D canvas and the scroll drives the story. */

@@ -6,7 +6,8 @@ import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import { easing } from "maath";
 import * as THREE from "three";
 import type { ModuleId } from "@/components/station/modules";
-import { shotFor } from "./layout";
+import { scanShot, shotFor } from "./layout";
+import { useScanState } from "./stationEvents";
 import { Station } from "./Station";
 import { LabelProjector, StationLabels } from "./StationLabels";
 import { StationContext } from "./useStationHover";
@@ -80,7 +81,9 @@ export default function StationScene({ active, onOpen, reducedMotion }: Props) {
 function Rig({ active, reducedMotion, children }: { active: ModuleId | null; reducedMotion: boolean; children: React.ReactNode }) {
   const station = useRef<THREE.Group>(null);
   const lookAt = useRef(new THREE.Vector3(0, -0.2, 0));
-  const shot = useMemo(() => shotFor(active), [active]);
+  // While an analysis runs in the Scan Bay, the camera moves in on the cube (ADR 020).
+  const scanning = useScanState() !== null && active === "scan";
+  const shot = useMemo(() => (scanning ? scanShot() : shotFor(active)), [active, scanning]);
 
   useFrame((state, delta) => {
     const g = station.current;

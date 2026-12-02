@@ -8,7 +8,8 @@ import { MODEL_PRICES, type AnalysisMode } from "@/lib/pricing";
 import { HudButton } from "@/components/hud/HudButton";
 import { HudPanel } from "@/components/hud/HudPanel";
 import { ProjectChoice, type ProjectTarget } from "./ProjectChoice";
-import { useRunAnalysis } from "./useRunAnalysis";
+import { ScanGrid } from "./ScanGrid";
+import { useRunAnalysis, type RunState } from "./useRunAnalysis";
 
 const SKIP_TEXT: Record<SkipReason, string> = {
   "ignored-folder": "in ignored folders (node_modules, .git, build…)",
@@ -41,6 +42,10 @@ export function PrepareSummary({ sourceName, result, projects, initialTarget, on
   const skippedEntries = (Object.entries(result.skipped) as [SkipReason, number][]).filter(
     ([, count]) => count > 0,
   );
+
+  // During the run the panel shrinks to a progress card, so the Scan Bay
+  // cube beside it can show the files being analyzed (ADR 020).
+  if (state.status === "running") return <RunningCard sourceName={sourceName} state={state} />;
 
   return (
     <HudPanel aria-labelledby="summary-title" className="flex flex-col gap-8">
@@ -119,22 +124,6 @@ export function PrepareSummary({ sourceName, result, projects, initialTarget, on
         </details>
       )}
 
-      {state.status === "running" && (
-        <div role="status" aria-live="polite" className="flex flex-col gap-3">
-          <p className="hud text-glow">
-            Fragment {String(Math.min(state.done + 1, state.total)).padStart(2, "0")}/
-            {String(state.total).padStart(2, "0")} · analyzing · {state.problems} problem
-            {state.problems === 1 ? "" : "s"} so far
-          </p>
-          <div className="h-1.5 bg-line" aria-hidden>
-            <div
-              className="h-full bg-glow shadow-[0_0_12px_#6fb2ff] transition-[width] duration-500"
-              style={{ width: `${(state.done / state.total) * 100}%` }}
-            />
-          </div>
-          <p className="text-sm text-muted">Keep this tab open until it finishes.</p>
-        </div>
-      )}
       {state.status === "error" && (
         <p role="alert" className="text-critical">
           {state.message}
@@ -153,6 +142,51 @@ export function PrepareSummary({ sourceName, result, projects, initialTarget, on
           Choose another
         </HudButton>
       </div>
+    </HudPanel>
+  );
+}
+
+function RunningCard({
+  sourceName,
+  state,
+}: {
+  sourceName: string;
+  state: Extract<RunState, { status: "running" }>;
+}) {
+  const finished = state.done === state.total;
+  return (
+    <HudPanel aria-labelledby="running-title" className="flex w-full max-w-md flex-col gap-6 self-start">
+      <div>
+        <p className="font-mono text-sm text-muted">{sourceName}</p>
+        <h2 id="running-title" className="mt-1 text-3xl font-light">
+          {finished ? "Analysis complete" : "Analyzing"}
+        </h2>
+      </div>
+      <div role="status" aria-live="polite" className="flex flex-col gap-3">
+        <p className="hud text-glow">
+          {finished
+            ? `${state.total} fragment${state.total === 1 ? "" : "s"} · opening the report`
+            : `Fragment ${String(Math.min(state.done + 1, state.total)).padStart(2, "0")}/${String(state.total).padStart(2, "0")} · analyzing`}{" "}
+          · {state.problems} problem{state.problems === 1 ? "" : "s"}
+          {finished ? "" : " so far"}
+        </p>
+        <div className="h-1.5 bg-line" aria-hidden>
+          <div
+            className="h-full bg-glow shadow-[0_0_12px_#6fb2ff] transition-[width] duration-500"
+            style={{ width: `${(state.done / state.total) * 100}%` }}
+          />
+        </div>
+      </div>
+      <ScanGrid />
+      <ul aria-hidden className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+        <li><span className="mr-1.5 inline-block size-2 bg-glow" />scanning</li>
+        <li><span className="mr-1.5 inline-block size-2 bg-blue" />no problems</li>
+        <li><span className="mr-1.5 inline-block size-2 bg-critical" />critical</li>
+        <li><span className="mr-1.5 inline-block size-2 bg-high" />high</li>
+        <li><span className="mr-1.5 inline-block size-2 bg-medium" />medium</li>
+        <li><span className="mr-1.5 inline-block size-2 bg-low" />low</li>
+      </ul>
+      {!finished && <p className="text-sm text-muted">Keep this tab open until it finishes.</p>}
     </HudPanel>
   );
 }

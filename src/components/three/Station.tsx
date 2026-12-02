@@ -9,7 +9,8 @@ import type { ModuleId } from "@/components/station/modules";
 import { MODULE_ANGLES, RING_RADIUS } from "./layout";
 import { useStation } from "./useStationHover";
 import { Explosion } from "./Explosion";
-import { onExplode, type ExplodableModule } from "./stationEvents";
+import { onExplode, useScanState, type ExplodableModule } from "./stationEvents";
+import { ScanCube } from "./ScanCube";
 
 // Colors from the design tokens (ADR 009).
 const BLUE = new THREE.Color("#3d8bff");
@@ -162,7 +163,11 @@ function Satellite({
         onPointerOver={(e) => (e.stopPropagation(), setHovered(id))}
         onPointerOut={() => setHovered(null)}
       >
-        {id === "scan" ? <FileCube lit={lit} dimmed={dimmed} /> : <Hull id={id} lit={lit} dimmed={dimmed} />}
+        {id === "scan" ? (
+          <ScanBay lit={lit} dimmed={dimmed} reducedMotion={reducedMotion} />
+        ) : (
+          <Hull id={id} lit={lit} dimmed={dimmed} />
+        )}
       </group>
       {blast && <Explosion key={blast.seed} seed={blast.seed} onDone={onBlastEnd} />}
     </group>
@@ -210,6 +215,16 @@ function makeFileBoxes() {
 }
 
 const FILE_BOXES = makeFileBoxes();
+
+/** Scan Bay: the decorative cube, or the real files while an analysis runs (ADR 020). */
+function ScanBay({ lit, dimmed, reducedMotion }: { lit: boolean; dimmed: boolean; reducedMotion: boolean }) {
+  const scan = useScanState();
+  return scan ? (
+    <ScanCube scan={scan} reducedMotion={reducedMotion} />
+  ) : (
+    <FileCube lit={lit} dimmed={dimmed} />
+  );
+}
 
 /** Scan Bay: a cube of small boxes ("files") inside a glowing frame. */
 function FileCube({ lit, dimmed }: { lit: boolean; dimmed: boolean }) {

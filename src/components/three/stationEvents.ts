@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import type { ScanState } from "@/lib/analysis/scan-map";
 
 // Tiny event bridge between the 2D UI and the 3D scene (ADR 013).
 // The UI asks for an explosion and waits for it; if no 3D scene is listening
@@ -43,4 +44,36 @@ export function useStationBusy(busy: boolean): void {
 /** True when closing the open module now would lose work. */
 export function isStationBusy(): boolean {
   return document.documentElement.hasAttribute(BUSY_ATTRIBUTE);
+}
+
+// ---------------------------------------------------------------------------
+// Live scan (ADR 020): the analysis publishes the state of every file, the
+// Scan Bay cube (3D) and the scan grid (2D) render it. Kept outside React so
+// the 3D layer, mounted in the layout, hears a page it does not contain.
+// ---------------------------------------------------------------------------
+
+let currentScan: ScanState | null = null;
+const scanListeners = new Set<() => void>();
+
+export function publishScan(state: ScanState | null): void {
+  currentScan = state;
+  // Set during the run and the short pause on the finished cube.
+  document.documentElement.toggleAttribute("data-station-scanning", state !== null);
+  scanListeners.forEach((listener) => listener());
+}
+
+function subscribeScan(listener: () => void) {
+  scanListeners.add(listener);
+  return () => {
+    scanListeners.delete(listener);
+  };
+}
+
+/** The current scan, or null when no analysis is running or just finished. */
+export function useScanState(): ScanState | null {
+  return useSyncExternalStore(
+    subscribeScan,
+    () => currentScan,
+    () => null,
+  );
 }

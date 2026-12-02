@@ -33,6 +33,17 @@ function facing(angle: number): number {
   return angle - (Math.PI / 2 - 0.45);
 }
 
+/**
+ * During an analysis (ADR 020): closer to the Scan Bay cube, which sits right
+ * of the compact progress card.
+ */
+export function scanShot(): CameraShot {
+  const base = shotFor("scan");
+  const [x, , z] = base.target;
+  const cx = x + 1.2; // the cube itself (the module shot aims left of it)
+  return { position: [cx - 3.4, 1.6, z + 5.6], target: [cx - 1.9, 0.05, z], stationRotation: base.stationRotation };
+}
+
 export function shotFor(module: ModuleId | null): CameraShot {
   if (module === null) return OVERVIEW;
   if (module === "core") return { position: [1.4, 0.8, 5.2], target: [0, 0, 0], stationRotation: 0.2 };

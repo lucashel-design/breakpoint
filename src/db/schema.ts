@@ -4,6 +4,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -103,6 +104,9 @@ export const analyses = pgTable(
     // Paths of the files actually analyzed (never their content). Lets the
     // comparison tell "fixed" from "not checked this time" (ADR 011).
     analyzedFiles: text("analyzed_files").array().default(sql`'{}'::text[]`).notNull(),
+    // SHA-256 of each analyzed file (secrets already masked), path → hash
+    // (ADR 019). No code: only tells the comparison whether a file changed.
+    fileHashes: jsonb("file_hashes").$type<Record<string, string>>().default({}).notNull(),
     // Categories this analysis was checked for (ADR 016). Analyses made before
     // build and security existed keep the four they really had, so a report
     // never claims a check that did not run.

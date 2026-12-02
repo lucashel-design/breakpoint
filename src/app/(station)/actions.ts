@@ -22,6 +22,7 @@ import {
   type NewProblem,
 } from "@/lib/analysis/repository";
 import { summarize } from "@/lib/analysis/summary";
+import { worstByFile, type Severity } from "@/lib/analysis/scan-map";
 import { consumeRateLimit, rateLimitMessage, type RateLimitName } from "@/lib/rate-limit";
 import {
   analyzeChunkSchema,
@@ -116,7 +117,7 @@ function remask(chunk: Chunk): Chunk {
 
 export async function analyzeChunkAction(
   input: unknown,
-): Promise<Result<{ problemsFound: number }>> {
+): Promise<Result<{ problemsFound: number; fileSeverities: Record<string, Severity> }>> {
   const user = await getCurrentUser();
   const limited = await overLimit("analyzeChunk", user.id);
   if (limited) return fail(limited);
@@ -168,7 +169,8 @@ export async function analyzeChunkAction(
     const hashes = Object.fromEntries(Object.entries(parsed.data.fileHashes).filter(([path]) => inChunk.has(path)));
     const counted = await recordChunkDone(analysisId, result, paths, hashes);
     if (!counted) return fail("All chunks were already analyzed.");
-    return { ok: true, data: { problemsFound: rows.length } };
+    // The worst severity per file, for the live scan cube (ADR 020).
+    return { ok: true, data: { problemsFound: rows.length, fileSeverities: worstByFile(rows) } };
   } catch (error) {
     const message =
       error instanceof AiAnalysisError ? error.message : "The AI service is unavailable. Try again in a few minutes.";

@@ -1,4 +1,5 @@
 import type { PreparedProject } from "@/lib/prepare/prepare";
+import { isTestFile } from "@/lib/secrets/test-files";
 import type { Chunk } from "./types";
 
 // The live scan (ADR 020): one entry per file of the project, whose state
@@ -70,7 +71,8 @@ export function buildScanMap(project: PreparedProject, chunks: Chunk[]): ScanSta
   const files = [...byPath.values()].slice(0, MAX_SCAN_FILES);
   for (const secret of project.secrets) {
     const file = files.find((f) => f.path === secret.filePath);
-    if (file) file.severity = worse(file.severity, secret.severity);
+    // Same rule as the report (ADR 021): secrets in test files count as low.
+    if (file) file.severity = worse(file.severity, isTestFile(secret.filePath) ? "low" : secret.severity);
   }
   return { phase: "running", files, chunksDone: 0, chunksTotal: chunks.length };
 }

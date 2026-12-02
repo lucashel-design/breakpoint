@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { analyses } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
 import { maskSecrets } from "@/lib/secrets/mask";
+import { isTestFile } from "@/lib/secrets/test-files";
 import { AiAnalysisError, analyzeChunk } from "@/lib/analysis/ai";
 import { creditsFor } from "@/lib/analysis/credits";
 import { fingerprint } from "@/lib/analysis/fingerprint";
@@ -86,21 +87,28 @@ export async function startAnalysis(input: unknown): Promise<Result<{ analysisId
   const secretRows: NewProblem[] = await Promise.all(
     data.secrets.map(async (s) => {
       const snippet = maskSecrets(s.snippet, s.filePath).masked;
+      // In a test file it is most likely fake test data: still reported, as
+      // "low" (ADR 021). Decided here, never by the browser.
+      const inTest = isTestFile(s.filePath);
       return {
         analysisId: analysis.id,
         fingerprint: await fingerprint(s.filePath, `secret:${s.type}`, snippet),
         category: "secret" as const,
-        severity: s.severity,
+        severity: inTest ? ("low" as const) : s.severity,
         detectedBy: "static" as const,
         filePath: s.filePath,
         lineStart: s.line,
         lineEnd: s.line,
-        title: `${s.label} in the code`,
-        explanation: "A secret value is written directly in this file. Breakpoint masked it before analysis.",
-        reason:
-          "Anyone with access to the code (repository, build output or browser bundle) can read and use it.",
-        solution:
-          "Revoke and rotate this secret, move it to an environment variable, and make sure .env files are in .gitignore.",
+        title: inTest ? `${s.label} in a test file` : `${s.label} in the code`,
+        explanation: inTest
+          ? "A value that looks like a secret is written in this test file. Breakpoint masked it before analysis. It is probably fake test data."
+          : "A secret value is written directly in this file. Breakpoint masked it before analysis.",
+        reason: inTest
+          ? "If it is a real secret, anyone with access to the repository can read and use it, like anywhere else."
+          : "Anyone with access to the code (repository, build output or browser bundle) can read and use it.",
+        solution: inTest
+          ? "If it is real, revoke and rotate it. In tests, use values that are obviously fake (for example sk-test-0000) so scanners and readers can tell."
+          : "Revoke and rotate this secret, move it to an environment variable, and make sure .env files are in .gitignore.",
         snippet,
       };
     }),

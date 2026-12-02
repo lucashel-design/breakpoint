@@ -97,6 +97,9 @@ export const analyses = pgTable(
     inputTokens: integer("input_tokens").default(0).notNull(),
     outputTokens: integer("output_tokens").default(0).notNull(),
     summary: text("summary"),
+    // Last error shown to the user when a part could not be analyzed (ADR 018).
+    // A short, user-facing message; never a stack trace or provider details.
+    lastError: text("last_error"),
     // Paths of the files actually analyzed (never their content). Lets the
     // comparison tell "fixed" from "not checked this time" (ADR 011).
     analyzedFiles: text("analyzed_files").array().default(sql`'{}'::text[]`).notNull(),

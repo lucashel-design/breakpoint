@@ -20,3 +20,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [014](014-scroll-landing.md) | Scroll landing | Accepted |
 | [015](015-security-hardening.md) | Security hardening before publishing | Accepted |
 | [016](016-six-categories-attacker-view.md) | Six categories and the attacker's view | Accepted |
+| [017](017-deployment.md) | Deployment | Accepted |

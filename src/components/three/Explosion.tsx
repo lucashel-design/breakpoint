@@ -64,6 +64,9 @@ export function Explosion({ seed, onDone }: { seed: number; onDone: () => void }
   const m = useMemo(() => new THREE.Matrix4(), []);
   const q = useMemo(() => new THREE.Quaternion(), []);
   const e = useMemo(() => new THREE.Euler(), []);
+  // Reused every frame: no new objects per chip per frame (ADR 021).
+  const p = useMemo(() => new THREE.Vector3(), []);
+  const sc = useMemo(() => new THREE.Vector3(), []);
 
   useLayoutEffect(() => {
     const c = new THREE.Color();
@@ -80,11 +83,11 @@ export function Explosion({ seed, onDone }: { seed: number; onDone: () => void }
     const travel = 1 - Math.pow(1 - t, 3);
 
     shards.forEach((s, i) => {
-      const p = s.dir.clone().multiplyScalar(s.speed * travel);
+      p.copy(s.dir).multiplyScalar(s.speed * travel);
       e.set(s.spin.x * t, s.spin.y * t, s.spin.z * t);
       q.setFromEuler(e);
       const scale = s.size * (1 - t * 0.6);
-      m.compose(p, q, new THREE.Vector3(scale, scale, scale));
+      m.compose(p, q, sc.set(scale, scale, scale));
       instanced.setMatrixAt(i, m);
     });
     instanced.instanceMatrix.needsUpdate = true;

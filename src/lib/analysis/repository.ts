@@ -106,14 +106,10 @@ export async function recordChunkDone(
   analyzedPaths: string[] = [],
   fileHashes: Record<string, string> = {},
 ): Promise<boolean> {
+  // One atomic statement counts the chunk and returns who pays for it. (The
+  // read-then-write window Breakpoint suspected in its own code, ADR 021, was
+  // harmless: user and mode never change. This form simply needs one query less.)
   const [analysis] = await db
-    .select({ userId: analyses.userId, mode: analyses.mode })
-    .from(analyses)
-    .where(eq(analyses.id, analysisId))
-    .limit(1);
-  if (!analysis) return false;
-
-  const updated = await db
     .update(analyses)
     .set({
       chunksDone: sql`${analyses.chunksDone} + 1`,
@@ -131,8 +127,8 @@ export async function recordChunkDone(
         lt(analyses.chunksDone, analyses.chunksTotal),
       ),
     )
-    .returning({ id: analyses.id });
-  if (updated.length === 0) return false;
+    .returning({ userId: analyses.userId, mode: analyses.mode });
+  if (!analysis) return false;
 
   // The ledger row is what the quota counts (see credit_usage in the schema).
   await db.insert(creditUsage).values({

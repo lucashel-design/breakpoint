@@ -74,7 +74,10 @@ export type MessagesClient = Pick<Anthropic["messages"], "create">;
 
 let defaultClient: MessagesClient | null = null;
 function getClient(): MessagesClient {
-  defaultClient ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }).messages;
+  // The SDK already retries connection errors, 429 and 5xx twice. The timeout
+  // keeps a hung call from holding the function until its 300 s limit
+  // (ADR 021); a chunk normally answers in well under a minute.
+  defaultClient ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 120_000, maxRetries: 2 }).messages;
   return defaultClient;
 }
 

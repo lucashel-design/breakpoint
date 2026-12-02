@@ -86,7 +86,10 @@ export function UploadPanel({ projects, initialTarget }: Props) {
         type="file"
         multiple
         hidden
-        onChange={(e) => e.target.files && prepare(e.target.files)}
+        onChange={(e) => {
+          if (e.target.files) prepare(e.target.files);
+          e.target.value = ""; // so choosing the same file again fires change (ADR 021)
+        }}
       />
       <input
         ref={folderInput}
@@ -94,7 +97,10 @@ export function UploadPanel({ projects, initialTarget }: Props) {
         hidden
         // Non-standard but supported by every current browser: pick a folder.
         {...{ webkitdirectory: "" }}
-        onChange={(e) => e.target.files && prepare(e.target.files)}
+        onChange={(e) => {
+          if (e.target.files) prepare(e.target.files);
+          e.target.value = "";
+        }}
       />
     </HudPanel>
   );

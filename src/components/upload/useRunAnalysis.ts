@@ -33,64 +33,74 @@ export function useRunAnalysis() {
       if (running.current) return;
       running.current = true;
 
-      const chunks = buildChunks(project);
-      const allHashes = await hashProjectFiles(project); // ADR 019: did a file change?
-      const started = await startAnalysis({
-        sourceName,
-        mode,
-        projectId: target.kind === "existing" ? target.projectId : null,
-        newProjectName: target.kind === "new" ? target.name.trim() : null,
-        languages: project.languages,
-        chunksTotal: chunks.length,
-        secrets: project.secrets,
-      });
-      if (!started.ok) {
-        running.current = false;
-        setState({ status: "error", message: started.error });
-        return;
-      }
-
-      const { analysisId } = started.data;
-      // The live scan: every file waits, then scans, then shows its result (ADR 020).
-      let scan = buildScanMap(project, chunks);
-      publishScan(scan);
-      let problems = project.secrets.length;
-      let lastError = "";
-      setState({ status: "running", done: 0, total: chunks.length, problems });
-
-      for (let i = 0; i < chunks.length; i++) {
-        scan = startChunk(scan, i);
-        publishScan(scan);
-        const result = await analyzeChunkAction({
-          analysisId,
-          chunk: chunks[i],
-          fileHashes: hashesForChunk(chunks[i], allHashes),
+      // Everything below can throw (a dropped connection, a server error): the
+      // run must always end, never stay stuck in "running" (ADR 021, found by
+      // Breakpoint in its own code).
+      let analysisId: string | null = null;
+      try {
+        const chunks = buildChunks(project);
+        const allHashes = await hashProjectFiles(project); // ADR 019: did a file change?
+        const started = await startAnalysis({
+          sourceName,
+          mode,
+          projectId: target.kind === "existing" ? target.projectId : null,
+          newProjectName: target.kind === "new" ? target.name.trim() : null,
+          languages: project.languages,
+          chunksTotal: chunks.length,
+          secrets: project.secrets,
         });
-        if (!result.ok) {
-          lastError = result.error;
-          break; // keep what was analyzed: the analysis becomes "partial"
+        if (!started.ok) {
+          setState({ status: "error", message: started.error });
+          return;
         }
-        problems += result.data.problemsFound;
-        scan = finishChunk(scan, i, result.data.fileSeverities);
+
+        analysisId = started.data.analysisId;
+        // The live scan: every file waits, then scans, then shows its result (ADR 020).
+        let scan = buildScanMap(project, chunks);
         publishScan(scan);
-        setState({ status: "running", done: i + 1, total: chunks.length, problems });
+        let problems = project.secrets.length;
+        setState({ status: "running", done: 0, total: chunks.length, problems });
+
+        for (let i = 0; i < chunks.length; i++) {
+          scan = startChunk(scan, i);
+          publishScan(scan);
+          const result = await analyzeChunkAction({
+            analysisId,
+            chunk: chunks[i],
+            fileHashes: hashesForChunk(chunks[i], allHashes),
+          });
+          // A failed part ends the run: what was analyzed is kept ("partial"),
+          // and the report says why the rest is missing (ADR 018).
+          if (!result.ok) break;
+          problems += result.data.problemsFound;
+          scan = finishChunk(scan, i, result.data.fileSeverities);
+          publishScan(scan);
+          setState({ status: "running", done: i + 1, total: chunks.length, problems });
+        }
+
+        await finishAnalysis(analysisId);
+        publishScan(endScan(scan));
+
+        // Let the finished cube be seen for a moment before the report opens,
+        // only where the cube is shown and motion is welcome.
+        if (
+          document.documentElement.hasAttribute("data-station-3d") &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 1600));
+        }
+        router.push(`/analyses/${analysisId}`);
+      } catch {
+        publishScan(null);
+        setState({
+          status: "error",
+          message: analysisId
+            ? "The connection was interrupted. What was analyzed so far is kept in the Archive."
+            : "The connection was interrupted. Check your network and try again.",
+        });
+      } finally {
+        running.current = false;
       }
-
-      await finishAnalysis(analysisId);
-      running.current = false;
-      publishScan(endScan(scan));
-
-      // Let the finished cube be seen for a moment before the report opens,
-      // only where the cube is shown and motion is welcome.
-      if (
-        document.documentElement.hasAttribute("data-station-3d") &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 1600));
-      }
-
-      if (lastError) setState({ status: "error", message: lastError });
-      router.push(`/analyses/${analysisId}`);
     },
     [router],
   );

@@ -35,6 +35,8 @@ export const problemCategory = pgEnum("problem_category", [
   "dependency",
   "secret",
   "integration",
+  "build", // syntax errors and code that will not compile or bundle (ADR 016)
+  "security", // vulnerabilities found from an attacker's point of view (ADR 016)
 ]);
 
 export const problemSeverity = pgEnum("problem_severity", [
@@ -98,6 +100,13 @@ export const analyses = pgTable(
     // Paths of the files actually analyzed (never their content). Lets the
     // comparison tell "fixed" from "not checked this time" (ADR 011).
     analyzedFiles: text("analyzed_files").array().default(sql`'{}'::text[]`).notNull(),
+    // Categories this analysis was checked for (ADR 016). Analyses made before
+    // build and security existed keep the four they really had, so a report
+    // never claims a check that did not run.
+    checkedCategories: text("checked_categories")
+      .array()
+      .default(sql`'{bug,dependency,secret,integration,build,security}'::text[]`)
+      .notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -150,6 +159,9 @@ export const problems = pgTable(
     solution: text("solution").notNull(),
     // Encrypted with AES-256-GCM by the app (ADR 015): "enc:v1:<base64>".
     snippet: text("snippet"),
+    // Security problems only (ADR 016): how an attacker would use the flaw,
+    // in prose. Encrypted like the snippet.
+    attackScenario: text("attack_scenario"),
   },
   (t) => [
     unique("problems_analysis_fingerprint_unique").on(
@@ -160,6 +172,7 @@ export const problems = pgTable(
     // encrypting them (ADR 015). Encrypted, that is at most ~16 000
     // characters; the database refuses anything that looks like a whole file.
     check("problems_snippet_size", sql`char_length(${t.snippet}) <= 20000`),
+    check("problems_attack_scenario_size", sql`char_length(${t.attackScenario}) <= 20000`),
     check(
       "problems_lines_valid",
       sql`${t.lineEnd} IS NULL OR ${t.lineStart} IS NULL OR ${t.lineEnd} >= ${t.lineStart}`,

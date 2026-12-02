@@ -29,6 +29,13 @@
       "when": 1796203167253,
       "tag": "0003_security",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796205549938,
+      "tag": "0004_six_categories",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,7 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [009](009-visual-direction-3d.md) | Visual direction and 3D architecture | Accepted |
 | [010](010-history-projects-deletion.md) | History, projects and deletion | Accepted |
 | [011](011-comparison.md) | Comparison between analyses | Accepted |
-| [012](012-3d-station-menu.md) | The 3D station menu | Accepted |
+| [012](012-3d-station-menu.md) | The 3D station menu (revised: closing a module) | Accepted |
 | [013](013-delete-explosion.md) | Delete explosion | Accepted |
 | [014](014-scroll-landing.md) | Scroll landing | Accepted |
+| [015](015-security-hardening.md) | Security hardening before publishing | Accepted |

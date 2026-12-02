@@ -55,3 +55,24 @@ a GPU (the user's Mac); software rendering is not representative.
 
 - Positive: a cinematic, keyboard-accessible 3D menu that keeps URLs and the Back button.
 - Negative: the label anchors are hand-placed; new modules need an anchor and a shot.
+
+## Revision: closing a module (2026-12-02, user feedback)
+
+- **Need:** with a module open, clicking anywhere outside its panels should close it
+  and fly back to the station.
+- **How:** on module pages the 3D layer adds a full-screen "close area" behind the HUD.
+  The HUD only catches clicks on its own panels (`html[data-station-3d]` CSS), so a
+  click on empty space lands on the close area and navigates to `/dashboard`, and the
+  camera flies back as usual (the URL drives the camera). The cursor becomes
+  `zoom-out` there as a hint. **Esc** does the same for keyboard users.
+- **Never closes when it would lose something or surprise:** during a delete
+  explosion, under an open dialog (Esc closes the dialog first), while typing in a
+  field (Esc only), and while a module is busy. The Scan Bay marks itself busy
+  (`data-station-busy`) from the moment a project is being prepared until the page
+  changes, so a prepared upload or a running analysis is never thrown away by a
+  stray click.
+- Only with the 3D layer on (desktop + WebGL). On mobile there is no station to go
+  back to; the nav does that job.
+- **Verified in Chrome:** a click in a gutter or between panels returns to the
+  station; clicks inside panels, Esc in a field, Esc with a dialog open, and any
+  click while an upload is prepared do not.

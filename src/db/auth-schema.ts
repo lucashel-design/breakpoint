@@ -1,5 +1,15 @@
 import { relations } from "drizzle-orm";
-import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, boolean, index, integer, bigint } from "drizzle-orm/pg-core";
+
+// Better Auth's rate-limit counters (ADR 015). Stored in Postgres because on
+// Vercel every function instance has its own memory: an in-memory counter
+// would reset on every cold start and never see the other instances.
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),

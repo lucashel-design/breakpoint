@@ -134,8 +134,9 @@ export const problems = pgTable(
     analysisId: uuid("analysis_id")
       .notNull()
       .references(() => analyses.id, { onDelete: "cascade" }),
-    // Hash of file path + category + normalized snippet. The same problem has
-    // the same fingerprint in two analyses, which powers the comparison.
+    // Hash of file path + category + normalized snippet, computed before the
+    // snippet is encrypted. The same problem has the same fingerprint in two
+    // analyses, which powers the comparison.
     fingerprint: text("fingerprint").notNull(),
     category: problemCategory("category").notNull(),
     severity: problemSeverity("severity").notNull(),
@@ -147,6 +148,7 @@ export const problems = pgTable(
     explanation: text("explanation").notNull(), // what the snippet does
     reason: text("reason").notNull(), // why it may break the project
     solution: text("solution").notNull(),
+    // Encrypted with AES-256-GCM by the app (ADR 015): "enc:v1:<base64>".
     snippet: text("snippet"),
   },
   (t) => [
@@ -154,9 +156,10 @@ export const problems = pgTable(
       t.analysisId,
       t.fingerprint,
     ),
-    // Safety net: the app limits snippets to ~20 lines; the database refuses
-    // anything that looks like a whole file.
-    check("problems_snippet_size", sql`char_length(${t.snippet}) <= 4000`),
+    // Safety net: the app limits snippets to 4000 characters before
+    // encrypting them (ADR 015). Encrypted, that is at most ~16 000
+    // characters; the database refuses anything that looks like a whole file.
+    check("problems_snippet_size", sql`char_length(${t.snippet}) <= 20000`),
     check(
       "problems_lines_valid",
       sql`${t.lineEnd} IS NULL OR ${t.lineStart} IS NULL OR ${t.lineEnd} >= ${t.lineStart}`,
@@ -213,3 +216,19 @@ export const problemsRelations = relations(problems, ({ one }) => ({
     references: [analyses.id],
   }),
 }));
+
+// ---------------------------------------------------------------------------
+// action_rate_limits: fixed-window counters for the expensive Server Actions
+// (ADR 015). One row per user (or IP) and action; holds no code and no data
+// beyond a count and when its window started.
+// ---------------------------------------------------------------------------
+
+export const actionRateLimits = pgTable(
+  "action_rate_limits",
+  {
+    key: text("key").primaryKey(), // e.g. "analyze-chunk:user:<id>"
+    count: integer("count").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("action_rate_limits_count_positive", sql`${t.count} > 0`)],
+);

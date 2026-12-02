@@ -41,6 +41,9 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
   const comparison = await compareWithPrevious(user.id, analysis.id);
   const counts = SEVERITIES.map((s) => [s, found.filter((p) => p.severity === s).length] as const);
   const files = new Set(found.map((p) => p.filePath)).size;
+  // ADR 018: a failed analysis checked nothing, a partial one only some parts.
+  const failed = analysis.status === "failed";
+  const partial = analysis.status === "partial";
 
   return (
     <HudPanel aria-labelledby="report-title" className="flex flex-col gap-8">
@@ -57,13 +60,24 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
             · {analysis.sourceName} · {analysis.mode} · {analysis.status} · {date.format(analysis.createdAt)}
           </p>
           <h1 id="report-title" className="text-4xl font-light tracking-[-0.02em]">
-            {found.length === 0
-              ? "No problems found"
-              : `${found.length} problem${found.length > 1 ? "s" : ""} in ${files} file${files > 1 ? "s" : ""}`}
+            {failed
+              ? "Analysis failed"
+              : found.length === 0
+                ? partial
+                  ? "No problems in the analyzed parts"
+                  : "No problems found"
+                : `${found.length} problem${found.length > 1 ? "s" : ""} in ${files} file${files > 1 ? "s" : ""}`}
           </h1>
-          {analysis.status === "partial" && (
-            <p className="text-medium">
-              Only {analysis.chunksDone} of {analysis.chunksTotal} parts were analyzed.
+          {failed && (
+            <p role="alert" className="max-w-2xl text-critical">
+              No part of the project could be analyzed, so nothing was checked.{" "}
+              {analysis.lastError ?? "The AI service did not answer."} No credits were used.
+            </p>
+          )}
+          {partial && (
+            <p role="alert" className="max-w-2xl text-medium">
+              Only {analysis.chunksDone} of {analysis.chunksTotal} parts were analyzed; the rest was not checked.
+              {analysis.lastError ? ` ${analysis.lastError}` : ""}
             </p>
           )}
         </div>
@@ -92,25 +106,30 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
         </div>
       )}
 
-      {/* Every category that was checked, even with zero problems (ADR 016). */}
-      <div className="flex flex-col gap-3">
-        <p className="hud text-muted">Checked</p>
-        <ul className="flex flex-wrap gap-x-6 gap-y-2">
-          {analysis.checkedCategories.map((category) => {
-            const n = found.filter((p) => p.category === category).length;
-            return (
-              <li key={category} className="hud flex items-center gap-2">
-                <span aria-hidden className={n > 0 ? "text-high" : "text-glow"}>
-                  {n > 0 ? "●" : "✓"}
-                </span>
-                <span className={n > 0 ? "text-text" : "text-muted"}>
-                  {categoryLabel(category)} · {n}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      {/* Every category that was checked, even with zero problems (ADR 016).
+          Hidden when nothing was checked (ADR 018). */}
+      {!failed && (
+        <div className="flex flex-col gap-3">
+          <p className="hud text-muted">
+            {partial ? `Checked in ${analysis.chunksDone} of ${analysis.chunksTotal} parts` : "Checked"}
+          </p>
+          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+            {analysis.checkedCategories.map((category) => {
+              const n = found.filter((p) => p.category === category).length;
+              return (
+                <li key={category} className="hud flex items-center gap-2">
+                  <span aria-hidden className={n > 0 ? "text-high" : "text-glow"}>
+                    {n > 0 ? "●" : "✓"}
+                  </span>
+                  <span className={n > 0 ? "text-text" : "text-muted"}>
+                    {categoryLabel(category)} · {n}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       <ol className="flex flex-col gap-4">
         {found.map((p) => (

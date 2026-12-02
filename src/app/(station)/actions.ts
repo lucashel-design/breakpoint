@@ -167,9 +167,12 @@ export async function analyzeChunkAction(
     if (!counted) return fail("All chunks were already analyzed.");
     return { ok: true, data: { problemsFound: rows.length } };
   } catch (error) {
-    if (error instanceof AiAnalysisError) return fail(error.message);
-    console.error("analyzeChunkAction failed", error);
-    return fail("The AI service is unavailable. Try again in a few minutes.");
+    const message =
+      error instanceof AiAnalysisError ? error.message : "The AI service is unavailable. Try again in a few minutes.";
+    if (!(error instanceof AiAnalysisError)) console.error("analyzeChunkAction failed", error);
+    // Kept so the report can say why parts are missing (ADR 018).
+    await db.update(analyses).set({ lastError: message.slice(0, 300) }).where(eq(analyses.id, analysisId));
+    return fail(message);
   }
 }
 
@@ -193,7 +196,7 @@ export async function finishAnalysis(
 
   await db
     .update(analyses)
-    .set({ status, summary: summarize(found), completedAt: new Date() })
+    .set({ status, summary: summarize(found, status), completedAt: new Date() })
     .where(eq(analyses.id, analysisId));
 
   return { ok: true, data: { status } };

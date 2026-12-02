@@ -135,5 +135,7 @@ export async function analyzeChunk(
     }
   }
 
-  throw new AiAnalysisError(`Invalid AI response after ${MAX_ATTEMPTS} attempts: ${lastError}`);
+  // The details go to the server logs; the user gets a plain message (ADR 018).
+  console.error(`Invalid AI response after ${MAX_ATTEMPTS} attempts: ${lastError}`);
+  throw new AiAnalysisError("The AI returned an unreadable answer for part of the project. Try again.");
 }

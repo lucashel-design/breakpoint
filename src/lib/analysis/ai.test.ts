@@ -110,6 +110,9 @@ describe("prompt", () => {
     expect(SYSTEM_PROMPT).toMatch(/EVERY one of these six categories/);
     expect(SYSTEM_PROMPT).toMatch(/never write a ready-to-use exploit/);
     expect(SYSTEM_PROMPT).toMatch(/Report each problem once, in the single category/);
+    // ADR 018: exposed secrets stay in "secret"; security needs a real attacker gain.
+    expect(SYSTEM_PROMPT).toMatch(/always secret, never security/);
+    expect(SYSTEM_PROMPT).toMatch(/requires a concrete attacker gain/);
   });
 
   it("sends the project map before the code, without tags from file names", () => {

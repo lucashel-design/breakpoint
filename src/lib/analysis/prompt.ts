@@ -35,7 +35,12 @@ Rules:
 - explanation: one or two sentences on what that code does.
 - reason: why it may break the project or how it weakens it. solution: a concrete fix, with a short code example when helpful.
 - attack_scenario: for security problems only, two to four sentences: who the attacker is (anonymous visitor, signed-in user, another service), what they send or do, and what they gain. Describe the attack in words; never write a ready-to-use exploit, payload or script. For every other category, use an empty string.
-- Report each problem once, in the single category that fits it best. When the same code has more than one effect (for example a crash that is also a security risk, or a fragile call that also takes unvalidated input), mention the other effect in reason or solution instead of reporting it again. Priority when in doubt: security, secret, build, bug, integration, dependency.
+- Report each problem once, in the single category that fits it best, using these rules:
+  - A secret that is exposed, logged, sent to the browser or mishandled is always secret, never security.
+  - A fragile call to an external service (no timeout, no status check, assumed response shape) is integration. It is security only if an outsider controls part of the request and gains something concrete from it.
+  - security requires a concrete attacker gain: reading or changing data that is not theirs, running code, taking over an account, or spending someone else's money or resources. Without such a gain it is not security.
+  - React escapes text rendered as {children} or attribute values, so displaying data that way is not cross-site scripting; only dangerouslySetInnerHTML, innerHTML, href/src with javascript: URLs and similar raw HTML sinks are.
+  - Two different flaws in the same lines (for example a missing await and an unsigned cookie) are two problems; the same flaw seen from two angles is one problem, with the other angle mentioned in reason or solution.
 - Report at most ${LIMITS.maxProblemsPerChunk} problems, the most severe first. When there are more, keep the most severe of each category rather than many minor ones of one category. If there are none, return an empty list.
 - Files under <context> are only for reference (declared dependencies, compiler settings); report problems in them only for the dependency and build categories.
 - Write in English, concisely.

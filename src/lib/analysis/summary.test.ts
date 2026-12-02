@@ -14,4 +14,8 @@ describe("summarize", () => {
   it("handles an empty report", () => {
     expect(summarize([])).toBe("No problems found.");
   });
+  it("never calls a failed or partial analysis clean (ADR 018)", () => {
+    expect(summarize([], "failed")).toBe("Analysis failed.");
+    expect(summarize([], "partial")).toBe("No problems found in the analyzed parts.");
+  });
 });

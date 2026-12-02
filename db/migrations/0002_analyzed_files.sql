@@ -1,0 +1,1 @@
+ALTER TABLE "analyses" ADD COLUMN "analyzed_files" text[] DEFAULT '{}'::text[] NOT NULL;

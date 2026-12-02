@@ -144,7 +144,8 @@ export async function analyzeChunkAction(
     );
     await insertProblems(rows);
 
-    const counted = await recordChunkDone(analysisId, result);
+    const paths = [...new Set([...chunk.files, ...chunk.context].map((f) => f.path))];
+    const counted = await recordChunkDone(analysisId, result, paths);
     if (!counted) return fail("All chunks were already analyzed.");
     return { ok: true, data: { problemsFound: rows.length } };
   } catch (error) {

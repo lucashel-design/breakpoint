@@ -95,6 +95,9 @@ export const analyses = pgTable(
     inputTokens: integer("input_tokens").default(0).notNull(),
     outputTokens: integer("output_tokens").default(0).notNull(),
     summary: text("summary"),
+    // Paths of the files actually analyzed (never their content). Lets the
+    // comparison tell "fixed" from "not checked this time" (ADR 011).
+    analyzedFiles: text("analyzed_files").array().default(sql`'{}'::text[]`).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

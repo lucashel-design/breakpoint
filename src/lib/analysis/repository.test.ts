@@ -126,4 +126,22 @@ describe("repository", () => {
     expect(await repo.listAnalyses("alice")).toHaveLength(1);
     expect(await testDb.select().from(projects)).toHaveLength(1); // only Bob's
   });
+
+  it("records analyzed file paths without duplicates", async () => {
+    const a = await newAnalysis("alice", { chunksTotal: 2 });
+    const usage = { inputTokens: 1, outputTokens: 1 };
+    await repo.recordChunkDone(a.id, usage, ["a.ts", "package.json"]);
+    await repo.recordChunkDone(a.id, usage, ["b.ts", "package.json"]);
+    const after = await repo.getOwnedAnalysis("alice", a.id);
+    expect([...(after?.analyzedFiles ?? [])].sort()).toEqual(["a.ts", "b.ts", "package.json"]);
+  });
+
+  it("finds the previous comparable analysis of the same project", async () => {
+    const project = await repo.findOrCreateProject("alice", "P");
+    const old = await newAnalysis("alice", { projectId: project, status: "ready", createdAt: new Date("2026-11-01") });
+    await newAnalysis("alice", { projectId: project, status: "failed", createdAt: new Date("2026-11-15") });
+    const now = await newAnalysis("alice", { projectId: project, status: "ready", createdAt: new Date("2026-12-01") });
+    expect((await repo.getPreviousAnalysis("alice", project, now.createdAt))?.id).toBe(old.id);
+    expect(await repo.getPreviousAnalysis("bob", project, now.createdAt)).toBeNull();
+  });
 });

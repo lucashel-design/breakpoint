@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gte, isNull, lt, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { analyses, creditUsage, problems, projects } from "@/db/schema";
 import { CREDITS_PER_CHUNK, MONTHLY_CREDITS } from "./credits";
@@ -81,9 +81,19 @@ export async function insertProblems(rows: NewProblem[]): Promise<void> {
  * Counts one finished chunk. The WHERE clause makes it impossible to count
  * more chunks than announced, even with parallel or replayed requests.
  */
+/** A Postgres text[] literal built from parameters (a JS array alone becomes a tuple). */
+function textArray(values: string[]) {
+  if (values.length === 0) return sql`'{}'::text[]`;
+  return sql`ARRAY[${sql.join(
+    values.map((v) => sql`${v}`),
+    sql`, `,
+  )}]::text[]`;
+}
+
 export async function recordChunkDone(
   analysisId: string,
   usage: { inputTokens: number; outputTokens: number },
+  analyzedPaths: string[] = [],
 ): Promise<boolean> {
   const [analysis] = await db
     .select({ userId: analyses.userId, mode: analyses.mode })
@@ -98,6 +108,8 @@ export async function recordChunkDone(
       chunksDone: sql`${analyses.chunksDone} + 1`,
       inputTokens: sql`${analyses.inputTokens} + ${usage.inputTokens}`,
       outputTokens: sql`${analyses.outputTokens} + ${usage.outputTokens}`,
+      // Append this chunk's file paths, without duplicates (split files repeat).
+      analyzedFiles: sql`array(select distinct unnest(${analyses.analyzedFiles} || ${textArray(analyzedPaths)}))`,
     })
     .where(
       and(
@@ -215,4 +227,61 @@ export async function deleteOwnedProject(userId: string, projectId: string): Pro
     .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
     .returning({ id: projects.id });
   return deleted.length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Comparison between analyses (ADR 011)
+// ---------------------------------------------------------------------------
+
+const COMPARABLE = ["ready", "partial"] as const;
+
+/** The most recent comparable analysis of the same project before `before`. */
+export async function getPreviousAnalysis(userId: string, projectId: string, before: Date) {
+  const [row] = await db
+    .select({ id: analyses.id, createdAt: analyses.createdAt })
+    .from(analyses)
+    .where(
+      and(
+        eq(analyses.userId, userId),
+        eq(analyses.projectId, projectId),
+        inArray(analyses.status, [...COMPARABLE]),
+        lt(analyses.createdAt, before),
+      ),
+    )
+    .orderBy(desc(analyses.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Light problem rows for comparison (no long texts), for several analyses at once. */
+export async function getComparableProblems(analysisIds: string[]) {
+  if (analysisIds.length === 0) return [];
+  return db
+    .select({
+      id: problems.id,
+      analysisId: problems.analysisId,
+      fingerprint: problems.fingerprint,
+      filePath: problems.filePath,
+      category: problems.category,
+      severity: problems.severity,
+      title: problems.title,
+      lineStart: problems.lineStart,
+      lineEnd: problems.lineEnd,
+    })
+    .from(problems)
+    .where(inArray(problems.analysisId, analysisIds));
+}
+
+/** Analyses of a project, oldest first, with what the comparison needs. */
+export async function listProjectAnalysesForComparison(userId: string, projectId: string) {
+  return db
+    .select({
+      id: analyses.id,
+      status: analyses.status,
+      analyzedFiles: analyses.analyzedFiles,
+      createdAt: analyses.createdAt,
+    })
+    .from(analyses)
+    .where(and(eq(analyses.userId, userId), eq(analyses.projectId, projectId)))
+    .orderBy(asc(analyses.createdAt));
 }

@@ -23,3 +23,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [017](017-deployment.md) | Deployment | Accepted |
 | [018](018-production-fixes.md) | Fixes from the first production run | Accepted |
 | [019](019-honest-comparison.md) | Honest comparison: file fingerprints | Accepted |
+| [020](020-live-scan-cube.md) | The live scan cube | Accepted |

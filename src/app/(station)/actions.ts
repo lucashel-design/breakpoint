@@ -22,6 +22,7 @@ import {
   type NewProblem,
 } from "@/lib/analysis/repository";
 import { summarize } from "@/lib/analysis/summary";
+import { consumeRateLimit, rateLimitMessage, type RateLimitName } from "@/lib/rate-limit";
 import {
   analyzeChunkSchema,
   LIMITS,
@@ -36,8 +37,16 @@ type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
+/** Counts the request against the user's limit (ADR 015); returns an error when over it. */
+async function overLimit(name: RateLimitName, userId: string): Promise<string | null> {
+  const { allowed, retryAfterSeconds } = await consumeRateLimit(name, `user:${userId}`);
+  return allowed ? null : rateLimitMessage(retryAfterSeconds);
+}
+
 export async function startAnalysis(input: unknown): Promise<Result<{ analysisId: string }>> {
   const user = await getCurrentUser();
+  const limited = await overLimit("startAnalysis", user.id);
+  if (limited) return fail(limited);
   const parsed = startAnalysisSchema.safeParse(input);
   if (!parsed.success) return fail("Invalid request.");
   const data = parsed.data;
@@ -109,6 +118,8 @@ export async function analyzeChunkAction(
   input: unknown,
 ): Promise<Result<{ problemsFound: number }>> {
   const user = await getCurrentUser();
+  const limited = await overLimit("analyzeChunk", user.id);
+  if (limited) return fail(limited);
   const parsed = analyzeChunkSchema.safeParse(input);
   if (!parsed.success) return fail("Invalid chunk.");
 
@@ -187,6 +198,8 @@ export async function finishAnalysis(
 
 export async function deleteAnalysisAction(analysisId: unknown): Promise<Result<null>> {
   const user = await getCurrentUser();
+  const limited = await overLimit("deleteItem", user.id);
+  if (limited) return fail(limited);
   if (typeof analysisId !== "string") return fail("Invalid request.");
   const deleted = await deleteOwnedAnalysis(user.id, analysisId);
   return deleted ? { ok: true, data: null } : fail("Analysis not found.");
@@ -194,6 +207,8 @@ export async function deleteAnalysisAction(analysisId: unknown): Promise<Result<
 
 export async function deleteProjectAction(projectId: unknown): Promise<Result<null>> {
   const user = await getCurrentUser();
+  const limited = await overLimit("deleteItem", user.id);
+  if (limited) return fail(limited);
   if (typeof projectId !== "string") return fail("Invalid request.");
   const deleted = await deleteOwnedProject(user.id, projectId);
   return deleted ? { ok: true, data: null } : fail("Project not found.");

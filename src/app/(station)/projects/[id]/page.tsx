@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/session";
 import { getOwnedProject, listAnalyses } from "@/lib/analysis/repository";
+import { projectTimelineCounts } from "@/lib/analysis/comparison";
 import { AnalysisList } from "@/components/hud/AnalysisList";
 import { DeleteButton } from "@/components/hud/DeleteButton";
 import { HudLink } from "@/components/hud/HudButton";
@@ -24,7 +25,10 @@ async function Project({ params }: { params: PageProps<"/projects/[id]">["params
   const user = await getCurrentUser();
   const project = await getOwnedProject(user.id, id);
   if (!project) notFound();
-  const rows = await listAnalyses(user.id, { projectId: id });
+  const [rows, comparisons] = await Promise.all([
+    listAnalyses(user.id, { projectId: id }),
+    projectTimelineCounts(user.id, id),
+  ]);
 
   return (
     <>
@@ -50,7 +54,7 @@ async function Project({ params }: { params: PageProps<"/projects/[id]">["params
         <h2 id="timeline" className="hud text-muted">
           Timeline
         </h2>
-        <AnalysisList rows={rows} showProject={false} />
+        <AnalysisList rows={rows} showProject={false} comparisons={comparisons} />
       </section>
     </>
   );

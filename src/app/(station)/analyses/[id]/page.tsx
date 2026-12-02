@@ -5,6 +5,8 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/session";
 import { getAnalysisProblems, getOwnedAnalysis, getOwnedProject } from "@/lib/analysis/repository";
 import { severityRank } from "@/lib/analysis/summary";
+import { compareWithPrevious } from "@/lib/analysis/comparison";
+import { ComparisonBadges } from "@/components/hud/ComparisonBadges";
 import { DeleteButton } from "@/components/hud/DeleteButton";
 import { HudPanel } from "@/components/hud/HudPanel";
 import { SeverityChip, type Severity } from "@/components/hud/SeverityChip";
@@ -35,6 +37,7 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
   const found = (await getAnalysisProblems(id)).sort(
     (a, b) => severityRank(a.severity) - severityRank(b.severity),
   );
+  const comparison = await compareWithPrevious(user.id, analysis.id);
   const counts = SEVERITIES.map((s) => [s, found.filter((p) => p.severity === s).length] as const);
   const files = new Set(found.map((p) => p.filePath)).size;
 
@@ -72,6 +75,13 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
         />
       </header>
 
+      {comparison && (
+        <div className="flex flex-col gap-2 border-y border-line py-4">
+          <p className="hud text-muted">Since {date.format(comparison.previousAt)}</p>
+          <ComparisonBadges counts={comparison.counts} size="lg" />
+        </div>
+      )}
+
       {found.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {counts.map(([severity, count]) => (
@@ -85,6 +95,12 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
           <li key={p.id} className="flex flex-col gap-4 border border-line p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-3">
               <SeverityChip severity={p.severity} />
+              {comparison &&
+                (comparison.result.newIds.has(p.id) ? (
+                  <span className="hud border border-high px-2 py-0.5 text-high">▲ New</span>
+                ) : (
+                  <span className="hud border border-line px-2 py-0.5 text-muted">● Still there</span>
+                ))}
               <span className="hud text-muted">
                 {p.category} · {p.filePath}
                 {p.lineStart ? `:${p.lineStart}` : ""}
@@ -107,6 +123,30 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
           </li>
         ))}
       </ol>
+
+      {comparison && comparison.result.fixed.length > 0 && (
+        <details className="border border-glow/40 p-5">
+          <summary className="hud cursor-pointer text-glow">
+            ✓ Fixed since last time ({comparison.result.fixed.length})
+          </summary>
+          <ul className="mt-4 flex flex-col gap-2">
+            {comparison.result.fixed.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3">
+                <SeverityChip severity={p.severity} />
+                <span className="line-through decoration-muted">{p.title}</span>
+                <span className="hud text-muted">{p.filePath}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {comparison && comparison.result.notChecked.length > 0 && (
+        <p className="text-sm text-muted">
+          {comparison.result.notChecked.length} earlier problem
+          {comparison.result.notChecked.length > 1 ? "s are" : " is"} in files not analyzed this time, so they are
+          not counted as fixed.
+        </p>
+      )}
     </HudPanel>
   );
 }

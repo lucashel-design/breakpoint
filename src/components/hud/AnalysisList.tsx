@@ -1,4 +1,6 @@
 import Link from "next/link";
+import type { ComparisonCounts } from "@/lib/analysis/comparison";
+import { ComparisonBadges } from "./ComparisonBadges";
 
 type Row = {
   id: string;
@@ -19,7 +21,16 @@ const STATUS_STYLE: Record<Row["status"], string> = {
 
 const date = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function AnalysisList({ rows, showProject = true }: { rows: Row[]; showProject?: boolean }) {
+export function AnalysisList({
+  rows,
+  showProject = true,
+  comparisons,
+}: {
+  rows: Row[];
+  showProject?: boolean;
+  /** Timeline: changes versus the previous analysis of the project. */
+  comparisons?: Map<string, ComparisonCounts>;
+}) {
   if (rows.length === 0) {
     return <p className="text-muted">No analyses yet.</p>;
   }
@@ -34,6 +45,7 @@ export function AnalysisList({ rows, showProject = true }: { rows: Row[]; showPr
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="truncate font-mono text-sm">{a.sourceName}</span>
               <span className="text-muted">{a.summary ?? "In progress…"}</span>
+              {comparisons?.get(a.id) && <ComparisonBadges counts={comparisons.get(a.id)!} />}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {showProject && (

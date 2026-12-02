@@ -38,7 +38,7 @@ async function Station() {
         <p className="hud mb-3 text-glow">Station · Online</p>
         <h1 className="text-5xl font-light tracking-[-0.03em]">Where to, {user.name.split(" ")[0]}?</h1>
       </div>
-      <ul className="grid gap-4 sm:grid-cols-2">
+      <ul className="station-cards grid gap-4 sm:grid-cols-2">
         {MODULES.map((m) => (
           <li key={m.id}>
             <Link

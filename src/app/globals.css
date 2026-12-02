@@ -64,3 +64,17 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 3D station on (ADR 012): empty areas let the pointer reach the canvas, and the
+   2D module cards are replaced by the 3D menu with its HTML labels. */
+html[data-station-3d] .station-content {
+  pointer-events: none;
+}
+html[data-station-3d] .station-content > header,
+html[data-station-3d] .station-content > nav,
+html[data-station-3d] .station-content > main > * {
+  pointer-events: auto;
+}
+html[data-station-3d] .station-cards {
+  display: none;
+}

@@ -21,3 +21,4 @@ Each important decision is recorded here: the need, the options, the choice and 
 | [015](015-security-hardening.md) | Security hardening before publishing | Accepted |
 | [016](016-six-categories-attacker-view.md) | Six categories and the attacker's view | Accepted |
 | [017](017-deployment.md) | Deployment | Accepted |
+| [018](018-production-fixes.md) | Fixes from the first production run | Accepted |

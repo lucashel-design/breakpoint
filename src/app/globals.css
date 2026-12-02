@@ -87,3 +87,27 @@ html[data-station-exploding] .station-content > main {
 html[data-station-exploding] .station-backdrop {
   opacity: 1;
 }
+
+/* Landing story (ADR 014). Default: chapters stacked over their poster images.
+   Pinned (desktop + WebGL + motion allowed): chapters share one screen above
+   the 3D canvas and the scroll drives the story. */
+.story {
+  position: relative;
+  isolation: isolate;
+}
+.story--pinned {
+  height: 100svh;
+  overflow: hidden;
+}
+.story--pinned .story-chapter {
+  position: absolute;
+  inset: 0;
+}
+.story--pinned .story-poster {
+  display: none;
+}
+.story-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}

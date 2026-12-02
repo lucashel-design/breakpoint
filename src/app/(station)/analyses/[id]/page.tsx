@@ -67,6 +67,7 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
           )}
         </div>
         <DeleteButton
+          module="archive"
           action={deleteAnalysisAction}
           id={analysis.id}
           what="this report"

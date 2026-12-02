@@ -42,6 +42,7 @@ async function Project({ params }: { params: PageProps<"/projects/[id]">["params
             Analyze again
           </HudLink>
           <DeleteButton
+          module="hangars"
             action={deleteProjectAction}
             id={project.id}
             what={`the project ${project.name}`}

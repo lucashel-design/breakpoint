@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { HudButton } from "./HudButton";
+import { playExplosion, type ExplodableModule } from "@/components/three/stationEvents";
 
 type Props = {
   /** Server Action that deletes the item and reports success. */
@@ -13,14 +14,16 @@ type Props = {
   /** Extra consequence shown in the dialog. */
   detail?: string;
   redirectTo: string;
+  /** Station module whose box explodes in 3D after the deletion (ADR 013). */
+  module: ExplodableModule;
 };
 
 /**
- * Confirm → server deletes → only then the UI reacts (ADR 009/010).
- * The 3D "explosion" will hook in where `onDeleted` runs; for now the page
- * simply navigates away.
+ * Confirm → server deletes → only then the UI reacts (ADR 009/010/013):
+ * the module's box explodes in 3D (if the 3D layer is on), then the page
+ * navigates away. If the deletion fails, nothing explodes.
  */
-export function DeleteButton({ action, id, what, detail, redirectTo }: Props) {
+export function DeleteButton({ action, id, what, detail, redirectTo, module }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const [error, setError] = useState("");
@@ -35,6 +38,10 @@ export function DeleteButton({ action, id, what, detail, redirectTo }: Props) {
         return;
       }
       dialog.current?.close();
+      // Hides the HUD while the box explodes. The station layer removes the
+      // flag when the new page is shown, so the old page never flashes back.
+      document.documentElement.setAttribute("data-station-exploding", "");
+      await playExplosion(module);
       router.push(redirectTo);
       router.refresh();
     });

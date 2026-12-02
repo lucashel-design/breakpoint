@@ -139,6 +139,14 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
               {comparison &&
                 (comparison.result.newIds.has(p.id) ? (
                   <span className="hud border border-high px-2 py-0.5 text-high">▲ New</span>
+                ) : comparison.result.newlyDetectedIds.has(p.id) ? (
+                  // ADR 019: the file did not change, so this is not new code.
+                  <span
+                    className="hud border border-line px-2 py-0.5 text-muted"
+                    title="The file did not change since last time: this problem was already there, the AI reports it now."
+                  >
+                    ◇ Newly detected
+                  </span>
                 ) : (
                   <span className="hud border border-line px-2 py-0.5 text-muted">● Still there</span>
                 ))}
@@ -181,6 +189,26 @@ async function Report({ params }: { params: PageProps<"/analyses/[id]">["params"
               <li key={p.id} className="flex flex-wrap items-center gap-3">
                 <SeverityChip severity={p.severity} />
                 <span className="line-through decoration-muted">{p.title}</span>
+                <span className="hud text-muted">{p.filePath}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {comparison && comparison.result.notReported.length > 0 && (
+        <details className="border border-line p-5">
+          <summary className="hud cursor-pointer text-muted">
+            ≈ Not reported this time ({comparison.result.notReported.length})
+          </summary>
+          <p className="mt-3 max-w-2xl text-sm text-muted">
+            These files did not change, so these problems are most likely still there. The AI does not always report
+            the same things twice; they are not counted as fixed.
+          </p>
+          <ul className="mt-4 flex flex-col gap-2">
+            {comparison.result.notReported.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3">
+                <SeverityChip severity={p.severity} />
+                <span>{p.title}</span>
                 <span className="hud text-muted">{p.filePath}</span>
               </li>
             ))}
